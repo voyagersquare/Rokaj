@@ -28,7 +28,6 @@ rokaj::dsp::SampleBufferPtr AudioFileIO::loadAudioFile(const juce::File& file) c
     if (!reader || reader->lengthInSamples <= 0)
         return nullptr;
 
-    // Limit to 10 minutes max to protect memory
     const auto maxSamples = static_cast<juce::int64>(std::max(1.0, reader->sampleRate) * 600.0);
     const auto numSamples = static_cast<int>(std::min<juce::int64>(reader->lengthInSamples, maxSamples));
     const int numChannels = static_cast<int>(std::clamp<unsigned int>(reader->numChannels, 1U, 2U));
@@ -63,8 +62,6 @@ bool AudioFileIO::writeWavToStream(juce::OutputStream& stream, const rokaj::dsp:
     std::copy_n(buffer.right.data(), static_cast<std::size_t>(numSamples), audio.getWritePointer(1));
 
     juce::WavAudioFormat wavFormat;
-    // Wrap stream with non-owning dummy if needed — createWriterFor takes ownership,
-    // so write to a MemoryOutputStream first when embedding inside ZipFile, or FileOutputStream directly.
     juce::MemoryBlock memBlock;
     {
         auto* memStream = new juce::MemoryOutputStream(memBlock, false);
@@ -131,13 +128,28 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
 {
     auto root = std::make_unique<juce::DynamicObject>();
     root->setProperty("format", "rokaj-project");
-    root->setProperty("version", 1);
+    root->setProperty("version", 2);
     root->setProperty("bpm", snapshot.bpm);
     root->setProperty("swing", static_cast<double>(snapshot.swing));
     root->setProperty("quantizeDivision", snapshot.quantizeDivision);
     root->setProperty("masterGainDb", static_cast<double>(snapshot.masterGainDb));
     root->setProperty("activeBank", static_cast<int>(snapshot.activeBank));
     root->setProperty("activePattern", static_cast<int>(snapshot.activePattern));
+    root->setProperty("countInEnabled", snapshot.countInEnabled);
+    root->setProperty("songMode", snapshot.songMode);
+
+    juce::Array<juce::var> chainArr;
+    for (std::size_t step : snapshot.songChain)
+        chainArr.add(static_cast<int>(step));
+    root->setProperty("songChain", chainArr);
+
+    auto sendObj = std::make_unique<juce::DynamicObject>();
+    sendObj->setProperty("delayReturn", static_cast<double>(snapshot.sendBusParams.delayReturn));
+    sendObj->setProperty("delayFeedback", static_cast<double>(snapshot.sendBusParams.delayFeedback));
+    sendObj->setProperty("delayDivision", snapshot.sendBusParams.delayDivision);
+    sendObj->setProperty("reverbReturn", static_cast<double>(snapshot.sendBusParams.reverbReturn));
+    sendObj->setProperty("reverbDecay", static_cast<double>(snapshot.sendBusParams.reverbDecay));
+    root->setProperty("sendBus", juce::var(sendObj.release()));
 
     juce::ZipFile::Builder zipBuilder;
     std::vector<juce::MemoryBlock> ownedMemoryBlocks;
@@ -161,6 +173,16 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
         padObj->setProperty("oneShot", s.oneShot);
         padObj->setProperty("chokeGroup", s.chokeGroup);
         padObj->setProperty("colourArgb", static_cast<juce::int64>(s.colourArgb));
+        padObj->setProperty("stretchEnabled", s.stretchEnabled);
+        padObj->setProperty("stretchBeats", s.stretchBeats);
+        padObj->setProperty("eqLowDb", static_cast<double>(s.eqLowDb));
+        padObj->setProperty("eqMidDb", static_cast<double>(s.eqMidDb));
+        padObj->setProperty("eqHighDb", static_cast<double>(s.eqHighDb));
+        padObj->setProperty("compAmount", static_cast<double>(s.compAmount));
+        padObj->setProperty("delaySend", static_cast<double>(s.delaySend));
+        padObj->setProperty("reverbSend", static_cast<double>(s.reverbSend));
+        padObj->setProperty("mute", s.mute);
+        padObj->setProperty("solo", s.solo);
 
         if (snapshot.padSamples[i] && !snapshot.padSamples[i]->empty())
         {
@@ -256,6 +278,32 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
     outSnapshot.masterGainDb = static_cast<float>(static_cast<double>(root->getProperty("masterGainDb")));
     outSnapshot.activeBank = static_cast<std::size_t>(std::clamp(static_cast<int>(root->getProperty("activeBank")), 0, static_cast<int>(rokaj::dsp::kNumBanks - 1)));
     outSnapshot.activePattern = static_cast<std::size_t>(std::clamp(static_cast<int>(root->getProperty("activePattern")), 0, static_cast<int>(rokaj::dsp::kNumPatterns - 1)));
+    if (root->hasProperty("countInEnabled"))
+        outSnapshot.countInEnabled = static_cast<bool>(root->getProperty("countInEnabled"));
+    if (root->hasProperty("songMode"))
+        outSnapshot.songMode = static_cast<bool>(root->getProperty("songMode"));
+
+    if (auto* chainArr = root->getProperty("songChain").getArray())
+    {
+        for (const auto& item : *chainArr)
+            outSnapshot.songChain.push_back(static_cast<std::size_t>(std::clamp(static_cast<int>(item), 0, static_cast<int>(rokaj::dsp::kNumPatterns - 1))));
+    }
+
+    if (auto* sendObj = root->getProperty("sendBus").getDynamicObject())
+    {
+        if (sendObj->hasProperty("delayReturn"))
+            outSnapshot.sendBusParams.delayReturn = static_cast<float>(static_cast<double>(sendObj->getProperty("delayReturn")));
+        if (sendObj->hasProperty("delayFeedback"))
+            outSnapshot.sendBusParams.delayFeedback = static_cast<float>(static_cast<double>(sendObj->getProperty("delayFeedback")));
+        if (sendObj->hasProperty("delayDivision"))
+            outSnapshot.sendBusParams.delayDivision = static_cast<int>(sendObj->getProperty("delayDivision"));
+        if (sendObj->hasProperty("reverbReturn"))
+            outSnapshot.sendBusParams.reverbReturn = static_cast<float>(static_cast<double>(sendObj->getProperty("reverbReturn")));
+        if (sendObj->hasProperty("reverbDecay"))
+            outSnapshot.sendBusParams.reverbDecay = static_cast<float>(static_cast<double>(sendObj->getProperty("reverbDecay")));
+        outSnapshot.sendBusParams.bpm = outSnapshot.bpm;
+        outSnapshot.sendBusParams.sanitize();
+    }
 
     if (auto* pads = root->getProperty("pads").getArray())
     {
@@ -282,6 +330,28 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
             s.oneShot = static_cast<bool>(obj->getProperty("oneShot"));
             s.chokeGroup = static_cast<int>(obj->getProperty("chokeGroup"));
             s.colourArgb = static_cast<std::uint32_t>(static_cast<juce::int64>(obj->getProperty("colourArgb")));
+
+            if (obj->hasProperty("stretchEnabled"))
+                s.stretchEnabled = static_cast<bool>(obj->getProperty("stretchEnabled"));
+            if (obj->hasProperty("stretchBeats"))
+                s.stretchBeats = static_cast<int>(obj->getProperty("stretchBeats"));
+            if (obj->hasProperty("eqLowDb"))
+                s.eqLowDb = static_cast<float>(static_cast<double>(obj->getProperty("eqLowDb")));
+            if (obj->hasProperty("eqMidDb"))
+                s.eqMidDb = static_cast<float>(static_cast<double>(obj->getProperty("eqMidDb")));
+            if (obj->hasProperty("eqHighDb"))
+                s.eqHighDb = static_cast<float>(static_cast<double>(obj->getProperty("eqHighDb")));
+            if (obj->hasProperty("compAmount"))
+                s.compAmount = static_cast<float>(static_cast<double>(obj->getProperty("compAmount")));
+            if (obj->hasProperty("delaySend"))
+                s.delaySend = static_cast<float>(static_cast<double>(obj->getProperty("delaySend")));
+            if (obj->hasProperty("reverbSend"))
+                s.reverbSend = static_cast<float>(static_cast<double>(obj->getProperty("reverbSend")));
+            if (obj->hasProperty("mute"))
+                s.mute = static_cast<bool>(obj->getProperty("mute"));
+            if (obj->hasProperty("solo"))
+                s.solo = static_cast<bool>(obj->getProperty("solo"));
+
             s.sanitize();
 
             const juce::String sampleFile = obj->getProperty("sampleFile").toString();
@@ -355,14 +425,12 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         return b;
     };
 
-    // Deterministic LCG noise generator
     std::uint32_t seed = 0x12345678U;
     auto nextNoise = [&]() -> float {
         seed = seed * 1664525U + 1013904223U;
         return (static_cast<float>((seed >> 8) & 0x00FFFFFFU) / 8388608.0f) - 1.0f;
     };
 
-    // 0: Punchy Kick
     {
         auto b = makeBuf("Kick 808", 0.45);
         double phase = 0.0;
@@ -379,7 +447,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[0] = b;
     }
 
-    // 1: Crisp Snare
     {
         auto b = makeBuf("Snare", 0.26);
         double phase = 0.0;
@@ -396,7 +463,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[1] = b;
     }
 
-    // 2: Closed Hi-Hat
     {
         auto b = makeBuf("Closed Hat", 0.09);
         float prev = 0.0f;
@@ -413,7 +479,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[2] = b;
     }
 
-    // 3: Open Hi-Hat
     {
         auto b = makeBuf("Open Hat", 0.42);
         float prev = 0.0f;
@@ -430,7 +495,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[3] = b;
     }
 
-    // 4: Clap
     {
         auto b = makeBuf("Clap", 0.24);
         for (std::size_t i = 0; i < b->left.size(); ++i)
@@ -447,7 +511,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[4] = b;
     }
 
-    // 5: Rim / Perc
     {
         auto b = makeBuf("Rimshot", 0.08);
         for (std::size_t i = 0; i < b->left.size(); ++i)
@@ -463,13 +526,12 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[5] = b;
     }
 
-    // 6: Sub Bass C2 (playable chromatically!)
     {
         auto b = makeBuf("Bass C", 0.85);
         for (std::size_t i = 0; i < b->left.size(); ++i)
         {
             const double t = static_cast<double>(i) / sr;
-            const double f = 65.406; // C2
+            const double f = 65.406;
             const double env = std::min(1.0, t / 0.008) * std::exp(-t * 2.6);
             const float s = static_cast<float>(std::tanh((std::sin(2.0 * std::numbers::pi * f * t)
                 + 0.35 * std::sin(4.0 * std::numbers::pi * f * t)) * env * 1.3));
@@ -479,7 +541,6 @@ std::array<rokaj::dsp::SampleBufferPtr, 8> AudioFileIO::createDemoKit(double sam
         kit[6] = b;
     }
 
-    // 7: Lo-Fi Rhodes Minor9 Chord Stab
     {
         auto b = makeBuf("LoFi Chord", 1.1);
         constexpr std::array<double, 5> freqs { 261.63, 311.13, 392.00, 466.16, 587.33 };

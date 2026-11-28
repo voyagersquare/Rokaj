@@ -2,6 +2,7 @@
 
 #include "AudioFileIO.h"
 #include "rokaj/dsp/RokajEngine.h"
+#include "rokaj/dsp/SampleSlicer.h"
 
 #include <array>
 #include <atomic>
@@ -40,7 +41,7 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // UI thread API
+    // Pad playback & editing
     void triggerPadFromUi(std::size_t padIndex, float velocity = 1.0f, int semitoneOffset = 0, bool forceGate = false);
     void releasePadFromUi(std::size_t padIndex, int semitoneOffset = 0);
     void stopAllVoices();
@@ -51,10 +52,13 @@ public:
     void normalizePad(std::size_t padIndex);
     void cropPadToTrim(std::size_t padIndex);
     void duplicatePad(std::size_t srcPad, std::size_t dstPad);
+    void swapPads(std::size_t padA, std::size_t padB);
+    void applySlicesToPads(std::size_t sourcePad, const std::vector<rokaj::dsp::SliceRange>& slices, bool assignChokeGroup = true);
 
     void updatePadSettings(std::size_t padIndex, const rokaj::dsp::PadSettings& settings);
     [[nodiscard]] rokaj::dsp::PadSettings getPadSettingsCopy(std::size_t padIndex) const;
     [[nodiscard]] rokaj::dsp::SampleBufferPtr getPadSampleCopy(std::size_t padIndex) const;
+    void clearAllMutesAndSolos();
 
     // Banks, selection, chromatic mode
     void setActiveBank(std::size_t bank);
@@ -72,31 +76,49 @@ public:
     [[nodiscard]] int getRecordingTargetPad() const noexcept { return recordingTargetPad_.load(std::memory_order_relaxed); }
     [[nodiscard]] double getRecordedSeconds() const noexcept;
 
-    // Sequencer controls
+    // Sequencer, Undo/Redo, Count-In, Song Mode
     void setSequencerPlaying(bool playing);
     void setSequencerRecording(bool recording);
     void setBpm(double bpm);
     void setSwing(float swing);
     void setQuantizeDivision(int division);
     void setMetronomeEnabled(bool enabled);
+    void setCountInEnabled(bool enabled);
     void setActivePattern(std::size_t patternIndex);
     void setPatternLengthBars(std::size_t patternIndex, int bars);
     void togglePatternStep(std::size_t patternIndex, double beatPos, std::size_t padIndex);
+    void setPatternStepVelocity(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity, bool recordUndo = false);
     void clearPattern(std::size_t patternIndex);
     void copyPattern(std::size_t srcIndex, std::size_t dstIndex);
     void bounceActivePatternToPad(std::size_t targetPad);
+
+    void pushSequencerUndoState();
+    [[nodiscard]] bool canUndo() const noexcept { return !undoStack_.empty(); }
+    [[nodiscard]] bool canRedo() const noexcept { return !redoStack_.empty(); }
+    void undoPatternEdit();
+    void redoPatternEdit();
+
+    void setSongModeEnabled(bool enabled);
+    [[nodiscard]] bool isSongModeEnabled() const noexcept { return uiSongMode_; }
+    void addPatternToSongChain(std::size_t patternIndex);
+    void removeSongChainStep(std::size_t stepIndex);
+    void clearSongChain();
+    [[nodiscard]] std::vector<std::size_t> getSongChainCopy() const { return uiSongChain_; }
 
     [[nodiscard]] rokaj::dsp::Pattern getPatternCopy(std::size_t patternIndex) const;
     [[nodiscard]] double getBpm() const noexcept { return uiBpm_; }
     [[nodiscard]] float getSwing() const noexcept { return uiSwing_; }
     [[nodiscard]] int getQuantizeDivision() const noexcept { return uiQuantize_; }
     [[nodiscard]] bool isMetronomeEnabled() const noexcept { return uiMetronome_; }
+    [[nodiscard]] bool isCountInEnabled() const noexcept { return uiCountIn_; }
     [[nodiscard]] bool isSequencerRecording() const noexcept { return uiSeqRecording_; }
     [[nodiscard]] std::size_t getActivePattern() const noexcept { return uiActivePattern_; }
 
-    // Perform FX & Master
+    // Perform FX, Mixer Send Bus & Master
     void setPerformFx(const rokaj::dsp::PerformFxParams& params);
     [[nodiscard]] rokaj::dsp::PerformFxParams getPerformFxCopy() const noexcept { return uiFxParams_; }
+    void setSendBusParams(const rokaj::dsp::SendBusParams& params);
+    [[nodiscard]] rokaj::dsp::SendBusParams getSendBusParamsCopy() const noexcept { return uiSendBusParams_; }
     void setMasterGainDb(float gainDb);
     [[nodiscard]] float getMasterGainDb() const noexcept { return uiMasterGainDb_; }
 
@@ -104,6 +126,7 @@ public:
     bool saveProject(const juce::File& file) const;
     bool loadProject(const juce::File& file);
     bool exportActivePatternWav(const juce::File& file) const;
+    bool exportSongWav(const juce::File& file) const;
     bool exportSelectedPadWav(const juce::File& file) const;
     void loadDemoKit();
 
@@ -126,6 +149,7 @@ private:
 
     void flushPendingSwapsOnAudioThread() noexcept;
     void syncPatternToEngine(std::size_t patternIndex);
+    void syncSongChainToEngine();
     void syncSampleToEngine(std::size_t padIndex);
 
     rokaj::dsp::RokajEngine engine_ {};
@@ -133,36 +157,44 @@ private:
 
     double currentSampleRate_ = 48000.0;
 
-    // UI-side authoritative state mirrors (safe to read/write on message thread)
     std::array<rokaj::dsp::SampleBufferPtr, rokaj::dsp::kTotalPads> uiPadSamples_ {};
     std::array<rokaj::dsp::PadSettings, rokaj::dsp::kTotalPads> uiPadSettings_ {};
     std::array<rokaj::dsp::Pattern, rokaj::dsp::kNumPatterns> uiPatterns_ {};
     rokaj::dsp::PerformFxParams uiFxParams_ {};
+    rokaj::dsp::SendBusParams uiSendBusParams_ {};
 
     double uiBpm_ = 120.0;
     float uiSwing_ = 0.0f;
     int uiQuantize_ = 16;
     bool uiMetronome_ = false;
+    bool uiCountIn_ = false;
     bool uiSeqRecording_ = false;
     std::size_t uiActivePattern_ = 0;
     float uiMasterGainDb_ = 0.0f;
+
+    bool uiSongMode_ = false;
+    std::vector<std::size_t> uiSongChain_ { 0, 0, 1 };
+
+    // Multi-level Undo/Redo history for sequencer patterns
+    static constexpr std::size_t kMaxUndoDepth = 50;
+    std::vector<std::array<rokaj::dsp::Pattern, rokaj::dsp::kNumPatterns>> undoStack_;
+    std::vector<std::array<rokaj::dsp::Pattern, rokaj::dsp::kNumPatterns>> redoStack_;
 
     std::atomic<std::size_t> activeBank_ { 0 };
     std::atomic<std::size_t> selectedPad_ { 0 };
     std::atomic<bool> chromaticMode_ { false };
 
-    // Lock-free / tryLock handoff for samples and patterns between message and audio threads
     juce::SpinLock stagingLock_;
     std::array<PendingSampleSwap, rokaj::dsp::kTotalPads> pendingSamples_ {};
     std::array<PendingPatternSwap, rokaj::dsp::kNumPatterns> pendingPatterns_ {};
+    bool pendingSongChainSwap_ = false;
+    std::vector<std::size_t> pendingSongChain_ {};
     std::vector<rokaj::dsp::SampleBufferPtr> retiredSamples_;
 
-    // Recording accumulator on message thread
     std::atomic<int> recordingTargetPad_ { -1 };
     std::vector<float> recordAccumL_;
     std::vector<float> recordAccumR_;
 
-    // Live MIDI note recordings queued from audio thread -> UI thread
     struct RecordedMidiHit
     {
         std::size_t padIndex = 0;

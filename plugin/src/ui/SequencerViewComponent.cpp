@@ -23,12 +23,6 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
         addAndMakeVisible(btn);
     }
 
-    barsLabel_.setText("BARS", juce::dontSendNotification);
-    barsLabel_.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    barsLabel_.setColour(juce::Label::textColourId, colours::textMuted);
-    barsLabel_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(barsLabel_);
-
     barsCombo_.addItem("1 Bar", 1);
     barsCombo_.addItem("2 Bars", 2);
     barsCombo_.addItem("4 Bars", 4);
@@ -40,12 +34,12 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
             processor_.setPatternLengthBars(processor_.getActivePattern(), bars);
             if (visibleBarPage_ >= bars)
                 visibleBarPage_ = bars - 1;
-            repaint();
+            syncFromProcessor();
         }
     };
     addAndMakeVisible(barsCombo_);
 
-    pageLabel_.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+    pageLabel_.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
     pageLabel_.setColour(juce::Label::textColourId, colours::textPrimary);
     pageLabel_.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(pageLabel_);
@@ -63,13 +57,13 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
     addAndMakeVisible(nextBarButton_);
 
     swingLabel_.setText("SWING", juce::dontSendNotification);
-    swingLabel_.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    swingLabel_.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
     swingLabel_.setColour(juce::Label::textColourId, colours::textMuted);
     swingLabel_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(swingLabel_);
 
     swingSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
-    swingSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, 20);
+    swingSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 36, 20);
     swingSlider_.setRange(0.0, 50.0, 1.0);
     swingSlider_.setTextValueSuffix("%");
     swingSlider_.onValueChange = [this] {
@@ -77,11 +71,26 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
     };
     addAndMakeVisible(swingSlider_);
 
+    undoButton_.onClick = [this] {
+        processor_.undoPatternEdit();
+        syncFromProcessor();
+    };
+    redoButton_.onClick = [this] {
+        processor_.redoPatternEdit();
+        syncFromProcessor();
+    };
+
+    countInButton_.setClickingTogglesState(true);
+    countInButton_.setColour(juce::TextButton::buttonOnColourId, colours::accentAmber);
+    countInButton_.onClick = [this] {
+        processor_.setCountInEnabled(countInButton_.getToggleState());
+    };
+
     clearPatternButton_.onClick = [this] {
         processor_.clearPattern(processor_.getActivePattern());
+        syncFromProcessor();
         if (onPatternModified)
             onPatternModified();
-        repaint();
     };
     copyNextButton_.onClick = [this] {
         const std::size_t src = processor_.getActivePattern();
@@ -98,9 +107,25 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
         repaint();
     };
 
-    addAndMakeVisible(clearPatternButton_);
-    addAndMakeVisible(copyNextButton_);
-    addAndMakeVisible(bounceButton_);
+    songModeButton_.setClickingTogglesState(true);
+    songModeButton_.setColour(juce::TextButton::buttonOnColourId, colours::accentGreen);
+    songModeButton_.onClick = [this] {
+        processor_.setSongModeEnabled(songModeButton_.getToggleState());
+        repaint();
+    };
+
+    addChainButton_.onClick = [this] {
+        processor_.addPatternToSongChain(processor_.getActivePattern());
+        repaint();
+    };
+    clearChainButton_.onClick = [this] {
+        processor_.clearSongChain();
+        repaint();
+    };
+
+    for (auto* b : { &undoButton_, &redoButton_, &countInButton_, &clearPatternButton_,
+                     &copyNextButton_, &bounceButton_, &songModeButton_, &addChainButton_, &clearChainButton_ })
+        addAndMakeVisible(*b);
 
     syncFromProcessor();
 }
@@ -126,7 +151,20 @@ void SequencerViewComponent::syncFromProcessor()
 
     pageLabel_.setText("Bar " + juce::String(visibleBarPage_ + 1) + "/" + juce::String(pat.lengthBars), juce::dontSendNotification);
     swingSlider_.setValue(static_cast<double>(processor_.getSwing()) * 100.0, juce::dontSendNotification);
+    undoButton_.setEnabled(processor_.canUndo());
+    redoButton_.setEnabled(processor_.canRedo());
+    countInButton_.setToggleState(processor_.isCountInEnabled(), juce::dontSendNotification);
+    songModeButton_.setToggleState(processor_.isSongModeEnabled(), juce::dontSendNotification);
+    addChainButton_.setButtonText("+ Add P" + juce::String(static_cast<int>(active + 1)));
     repaint();
+}
+
+juce::Rectangle<float> SequencerViewComponent::getSongChipBounds(std::size_t idx) const noexcept
+{
+    const auto area = songChainArea_.toFloat();
+    constexpr float chipW = 36.0f;
+    constexpr float gap = 5.0f;
+    return { area.getX() + static_cast<float>(idx) * (chipW + gap), area.getY() + 2.0f, chipW, area.getHeight() - 4.0f };
 }
 
 void SequencerViewComponent::paint(juce::Graphics& g)
@@ -149,12 +187,19 @@ void SequencerViewComponent::paint(juce::Graphics& g)
 
     const std::size_t bank = processor_.getActiveBank();
     const char bankChar = static_cast<char>('A' + bank);
-    const auto pat = processor_.getPatternCopy(processor_.getActivePattern());
+    const std::size_t displayPattern = (processor_.isSongModeEnabled() && processor_.getEngine().isSequencerPlaying())
+        ? processor_.getEngine().getActivePatternTelemetry()
+        : processor_.getActivePattern();
+    const auto pat = processor_.getPatternCopy(displayPattern);
     const double currentBeat = processor_.getEngine().getCurrentBeat();
-    const bool isPlaying = processor_.getEngine().isSequencerPlaying();
+    const bool isPlaying = processor_.getEngine().isSequencerPlaying() && !processor_.getEngine().isCountingIn();
     const double pageStartBeat = static_cast<double>(visibleBarPage_) * 4.0;
 
-    // Step numbers header
+    // Step numbers header + drag hint
+    g.setColour(colours::textMuted);
+    g.setFont(juce::Font(juce::FontOptions(10.0f)));
+    g.drawText("Drag vertical = Velocity", juce::Rectangle<float>(grid.getX(), grid.getY(), labelColW, headerH), juce::Justification::centredLeft);
+
     for (int s = 0; s < kStepsPerBar; ++s)
     {
         const float x = stepsArea.getX() + static_cast<float>(s) * cellW;
@@ -167,7 +212,7 @@ void SequencerViewComponent::paint(juce::Graphics& g)
         g.drawText(label, juce::Rectangle<float>(x, grid.getY(), cellW, headerH), juce::Justification::centred);
     }
 
-    // Rows for the 16 pads of active bank
+    // 16 pad rows
     for (std::size_t row = 0; row < rokaj::dsp::kPadsPerBank; ++row)
     {
         const std::size_t padIdx = bank * rokaj::dsp::kPadsPerBank + row;
@@ -177,40 +222,45 @@ void SequencerViewComponent::paint(juce::Graphics& g)
         const juce::Colour padCol(settings.colourArgb);
         const bool isSel = (padIdx == processor_.getSelectedPad());
 
-        // Left pad label cell (click to audition)
         const juce::Rectangle<float> lblRect(grid.getX(), y + 1.0f, labelColW - 6.0f, rowH - 2.0f);
         g.setColour(isSel ? padCol.withAlpha(0.32f) : colours::bgCard);
         g.fillRoundedRectangle(lblRect, 4.0f);
         g.setColour(sample ? padCol : colours::border);
         g.fillRect(lblRect.getX(), lblRect.getY(), 4.0f, lblRect.getHeight());
 
-        const juce::String padName = juce::String::charToString(bankChar) + juce::String(static_cast<int>(row + 1))
+        const juce::String padName = juce::String::charToString(static_cast<juce::juce_wchar>(bankChar))
+            + juce::String(static_cast<int>(row + 1))
             + " " + (sample ? juce::String(sample->name) : juce::String("---"));
         g.setColour(sample ? colours::textPrimary : colours::textMuted.withAlpha(0.55f));
-        g.setFont(juce::Font(juce::FontOptions(11.0f, isSel ? juce::Font::bold : juce::Font::plain)));
+        g.setFont(juce::Font(juce::FontOptions(10.5f, isSel ? juce::Font::bold : juce::Font::plain)));
         g.drawText(padName, lblRect.withTrimmedLeft(8.0f), juce::Justification::centredLeft, true);
 
-        // 16 step cells for this bar page
         for (int s = 0; s < kStepsPerBar; ++s)
         {
             const float x = stepsArea.getX() + static_cast<float>(s) * cellW;
             const juce::Rectangle<float> cell(x + 1.5f, y + 1.5f, cellW - 3.0f, rowH - 3.0f);
             const double stepBeat = pageStartBeat + static_cast<double>(s) * 0.25;
 
-            bool hasHit = false;
+            float hitVelocity = -1.0f;
             for (const auto& ev : pat.events)
             {
                 if (ev.padIndex == padIdx && std::abs(ev.beatPosition - stepBeat) < 0.08)
                 {
-                    hasHit = true;
+                    hitVelocity = ev.velocity;
                     break;
                 }
             }
 
-            if (hasHit)
+            if (hitVelocity > 0.0f)
             {
-                g.setColour(padCol);
+                // Dim cell background + velocity-scaled inner bar
+                g.setColour(padCol.withAlpha(0.25f));
                 g.fillRoundedRectangle(cell, 4.0f);
+
+                const float barH = std::max(4.0f, cell.getHeight() * std::clamp(hitVelocity, 0.1f, 1.0f));
+                const juce::Rectangle<float> velBar(cell.getX(), cell.getBottom() - barH, cell.getWidth(), barH);
+                g.setColour(padCol);
+                g.fillRoundedRectangle(velBar, 3.0f);
             }
             else
             {
@@ -223,7 +273,6 @@ void SequencerViewComponent::paint(juce::Graphics& g)
         }
     }
 
-    // Live playhead vertical sweep if current beat is on this bar page
     if (isPlaying && currentBeat >= pageStartBeat && currentBeat < pageStartBeat + 4.0)
     {
         const float rel = static_cast<float>((currentBeat - pageStartBeat) / 4.0);
@@ -233,45 +282,114 @@ void SequencerViewComponent::paint(juce::Graphics& g)
         g.setColour(juce::Colours::white);
         g.fillRect(px - 0.75f, stepsArea.getY(), 1.5f, stepsArea.getHeight());
     }
+
+    // Song Mode Chain visual bar at bottom
+    if (!songChainArea_.isEmpty())
+    {
+        g.setColour(colours::bgDark);
+        g.fillRoundedRectangle(songChainArea_.toFloat(), 6.0f);
+        g.setColour(colours::border);
+        g.drawRoundedRectangle(songChainArea_.toFloat(), 6.0f, 1.0f);
+
+        const auto chain = processor_.getSongChainCopy();
+        const std::size_t activeStep = processor_.getEngine().getActiveSongStepTelemetry();
+        const bool songPlaying = processor_.isSongModeEnabled() && processor_.getEngine().isSequencerPlaying();
+
+        if (chain.empty())
+        {
+            g.setColour(colours::textMuted.withAlpha(0.7f));
+            g.setFont(juce::Font(juce::FontOptions(11.0f)));
+            g.drawText("Song Chain prazna — kliknite '+ Add P#' za nizanje patterna", songChainArea_, juce::Justification::centred);
+        }
+        else
+        {
+            for (std::size_t i = 0; i < chain.size(); ++i)
+            {
+                const auto chip = getSongChipBounds(i);
+                if (chip.getRight() > static_cast<float>(songChainArea_.getRight()) - 4.0f)
+                    break;
+
+                const bool cur = songPlaying && (i == activeStep);
+                g.setColour(cur ? colours::accentGreen : colours::bgCard);
+                g.fillRoundedRectangle(chip, 5.0f);
+                g.setColour(cur ? juce::Colours::white : colours::border);
+                g.drawRoundedRectangle(chip, 5.0f, cur ? 1.5f : 1.0f);
+                g.setColour(cur ? juce::Colours::black : colours::textPrimary);
+                g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+                g.drawText("P" + juce::String(static_cast<int>(chain[i] + 1)), chip, juce::Justification::centred);
+            }
+        }
+    }
 }
 
 void SequencerViewComponent::resized()
 {
-    auto area = getLocalBounds().reduced(12);
+    auto area = getLocalBounds().reduced(10);
 
-    auto topBar = area.removeFromTop(30);
+    auto topBar = area.removeFromTop(28);
     for (std::size_t i = 0; i < rokaj::dsp::kNumPatterns; ++i)
     {
-        patternButtons_[i].setBounds(topBar.removeFromLeft(36));
-        topBar.removeFromLeft(4);
+        patternButtons_[i].setBounds(topBar.removeFromLeft(32));
+        topBar.removeFromLeft(3);
     }
 
-    topBar.removeFromLeft(10);
-    barsLabel_.setBounds(topBar.removeFromLeft(38));
-    topBar.removeFromLeft(4);
-    barsCombo_.setBounds(topBar.removeFromLeft(78));
-    topBar.removeFromLeft(10);
+    topBar.removeFromLeft(6);
+    barsCombo_.setBounds(topBar.removeFromLeft(68));
+    topBar.removeFromLeft(6);
+    prevBarButton_.setBounds(topBar.removeFromLeft(22));
+    pageLabel_.setBounds(topBar.removeFromLeft(56));
+    nextBarButton_.setBounds(topBar.removeFromLeft(22));
 
-    prevBarButton_.setBounds(topBar.removeFromLeft(26));
-    pageLabel_.setBounds(topBar.removeFromLeft(66));
-    nextBarButton_.setBounds(topBar.removeFromLeft(26));
-
-    bounceButton_.setBounds(topBar.removeFromRight(108));
+    bounceButton_.setBounds(topBar.removeFromRight(62));
+    topBar.removeFromRight(4);
+    copyNextButton_.setBounds(topBar.removeFromRight(58));
+    topBar.removeFromRight(4);
+    clearPatternButton_.setBounds(topBar.removeFromRight(46));
     topBar.removeFromRight(6);
-    copyNextButton_.setBounds(topBar.removeFromRight(92));
-    topBar.removeFromRight(6);
-    clearPatternButton_.setBounds(topBar.removeFromRight(58));
-    topBar.removeFromRight(10);
+    countInButton_.setBounds(topBar.removeFromRight(68));
+    topBar.removeFromRight(4);
+    redoButton_.setBounds(topBar.removeFromRight(44));
+    topBar.removeFromRight(3);
+    undoButton_.setBounds(topBar.removeFromRight(44));
+    topBar.removeFromRight(8);
 
-    swingSlider_.setBounds(topBar.removeFromRight(120));
-    swingLabel_.setBounds(topBar.removeFromRight(46));
+    swingSlider_.setBounds(topBar.removeFromRight(std::min(104, std::max(60, topBar.getWidth() - 44))));
+    swingLabel_.setBounds(topBar.removeFromRight(42));
 
-    area.removeFromTop(10);
+    // Bottom Song Mode bar
+    auto songBar = area.removeFromBottom(32);
+    area.removeFromBottom(8);
+
+    songModeButton_.setBounds(songBar.removeFromLeft(90));
+    songBar.removeFromLeft(6);
+    addChainButton_.setBounds(songBar.removeFromLeft(74));
+    songBar.removeFromLeft(6);
+    clearChainButton_.setBounds(songBar.removeFromRight(82));
+    songBar.removeFromRight(6);
+    songChainArea_ = songBar;
+
+    area.removeFromTop(6);
     gridBounds_ = area;
 }
 
 void SequencerViewComponent::mouseDown(const juce::MouseEvent& event)
 {
+    // Click on Song Chain chip removes that step from chain
+    if (songChainArea_.contains(event.getPosition()))
+    {
+        const auto chain = processor_.getSongChainCopy();
+        for (std::size_t i = 0; i < chain.size(); ++i)
+        {
+            if (getSongChipBounds(i).contains(event.position))
+            {
+                processor_.removeSongChainStep(i);
+                repaint();
+                return;
+            }
+        }
+        return;
+    }
+
     const auto grid = gridBounds_.toFloat();
     constexpr float labelColW = 128.0f;
     constexpr float headerH = 22.0f;
@@ -284,7 +402,6 @@ void SequencerViewComponent::mouseDown(const juce::MouseEvent& event)
     const int row = std::clamp(static_cast<int>((event.position.y - stepsArea.getY()) / std::max(1.0f, rowH)), 0, static_cast<int>(rokaj::dsp::kPadsPerBank - 1));
     const std::size_t padIdx = processor_.getActiveBank() * rokaj::dsp::kPadsPerBank + static_cast<std::size_t>(row);
 
-    // Click on left label column auditions and selects pad
     if (event.position.x < stepsArea.getX())
     {
         processor_.setSelectedPad(padIdx);
@@ -297,10 +414,72 @@ void SequencerViewComponent::mouseDown(const juce::MouseEvent& event)
     const int step = std::clamp(static_cast<int>((event.position.x - stepsArea.getX()) / std::max(1.0f, cellW)), 0, kStepsPerBar - 1);
     const double beatPos = static_cast<double>(visibleBarPage_) * 4.0 + static_cast<double>(step) * 0.25;
 
-    processor_.togglePatternStep(processor_.getActivePattern(), beatPos, padIdx);
-    syncFromProcessor();
-    if (onPatternModified)
-        onPatternModified();
+    // Check if step already exists so we can support click-to-toggle OR vertical drag for velocity
+    const auto pat = processor_.getPatternCopy(processor_.getActivePattern());
+    float existingVel = -1.0f;
+    for (const auto& ev : pat.events)
+    {
+        if (ev.padIndex == padIdx && std::abs(ev.beatPosition - beatPos) < 0.08)
+        {
+            existingVel = ev.velocity;
+            break;
+        }
+    }
+
+    if (existingVel > 0.0f)
+    {
+        draggingVelocity_ = true;
+        velocityUndoPushed_ = false;
+        dragMovedEnough_ = false;
+        dragPadIdx_ = padIdx;
+        dragBeatPos_ = beatPos;
+        dragStartY_ = event.position.y;
+        dragStartVelocity_ = existingVel;
+    }
+    else
+    {
+        processor_.togglePatternStep(processor_.getActivePattern(), beatPos, padIdx);
+        draggingVelocity_ = true;
+        velocityUndoPushed_ = true;
+        dragMovedEnough_ = true; // Keep newly created step on mouseUp
+        dragPadIdx_ = padIdx;
+        dragBeatPos_ = beatPos;
+        dragStartY_ = event.position.y;
+        dragStartVelocity_ = 0.9f;
+        syncFromProcessor();
+        if (onPatternModified)
+            onPatternModified();
+    }
+}
+
+void SequencerViewComponent::mouseDrag(const juce::MouseEvent& event)
+{
+    if (!draggingVelocity_)
+        return;
+
+    const float dy = dragStartY_ - event.position.y;
+    if (std::abs(dy) > 4.0f)
+    {
+        dragMovedEnough_ = true;
+        const float newVel = std::clamp(dragStartVelocity_ + dy * 0.01f, 0.1f, 1.0f);
+        processor_.setPatternStepVelocity(processor_.getActivePattern(), dragBeatPos_, dragPadIdx_, newVel, !velocityUndoPushed_);
+        velocityUndoPushed_ = true;
+        repaint();
+    }
+}
+
+void SequencerViewComponent::mouseUp(const juce::MouseEvent&)
+{
+    if (draggingVelocity_ && !dragMovedEnough_)
+    {
+        // Plain click on an existing step toggles it off
+        processor_.togglePatternStep(processor_.getActivePattern(), dragBeatPos_, dragPadIdx_);
+        syncFromProcessor();
+        if (onPatternModified)
+            onPatternModified();
+    }
+    draggingVelocity_ = false;
+    dragMovedEnough_ = false;
 }
 
 } // namespace rokaj::ui

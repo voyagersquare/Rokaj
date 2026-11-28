@@ -1,12 +1,13 @@
 #pragma once
 
+#include "rokaj/dsp/MixerBus.h"
 #include "rokaj/dsp/Types.h"
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <vector>
 
 namespace rokaj::dsp
 {
@@ -16,8 +17,11 @@ class SamplerEngine
 public:
     SamplerEngine() noexcept;
 
-    void prepare(const ProcessSpec& spec) noexcept;
+    void prepare(const ProcessSpec& spec);
     void reset() noexcept;
+
+    void setBpm(double bpm) noexcept;
+    [[nodiscard]] double getBpm() const noexcept { return bpm_; }
 
     // Must be called from audio thread or while engine is stopped
     void setPadSample(std::size_t padIndex, SampleBufferPtr sample) noexcept;
@@ -31,8 +35,11 @@ public:
     void stopPad(std::size_t padIndex) noexcept;
     void stopAllVoices() noexcept;
 
-    // Mixes active voices into outputL / outputR (additive).
+    // Direct additive stereo mix (no per-pad mixer FX)
     void renderBlock(float* outputL, float* outputR, std::size_t numSamples) noexcept;
+
+    // Render active voices grouped per pad through MixerBus (3-band EQ, Comp, Mute/Solo, Delay/Reverb sends)
+    void renderBlockWithMixer(MixerBus& mixer, float* masterL, float* masterR, std::size_t numSamples) noexcept;
 
     // Thread-safe telemetry for UI rendering
     [[nodiscard]] bool isPadPlaying(std::size_t padIndex) const noexcept;
@@ -61,7 +68,14 @@ private:
         double readPos = 0.0;
         double startSample = 0.0;
         double endSample = 0.0;
-        double stepRate = 1.0;
+        double stepRate = 1.0;       // Pitch playback rate
+        double timeStepRate = 1.0;   // Time-stretch progression rate (when stretchEnabled)
+        bool stretchEnabled = false;
+        double grainSizeSamples = 1800.0;
+        double grainPhase = 0.0;     // [0, 1)
+        double grainOriginA = 0.0;
+        double grainOriginB = 0.0;
+
         bool reverse = false;
         bool loop = false;
 
@@ -77,13 +91,18 @@ private:
 
     void chokeVoicesInGroup(int chokeGroup) noexcept;
     Voice* allocateVoice() noexcept;
+    void renderVoice(Voice& voice, float* outL, float* outR, std::size_t numSamples) noexcept;
     void updateTelemetry() noexcept;
 
     ProcessSpec spec_ {};
+    double bpm_ = 120.0;
     std::array<SampleBufferPtr, kTotalPads> padSamples_ {};
     std::array<PadSettings, kTotalPads> padSettings_ {};
     std::array<Voice, kMaxVoices> voices_ {};
     std::uint64_t voiceCounter_ = 0;
+
+    std::vector<float> padScratchL_;
+    std::vector<float> padScratchR_;
 
     std::array<std::atomic<bool>, kTotalPads> padPlayingTelemetry_ {};
     std::array<std::atomic<float>, kTotalPads> padPlayheadTelemetry_ {};

@@ -18,6 +18,7 @@ inline constexpr std::size_t kTotalPads = kNumBanks * kPadsPerBank; // 64 pads (
 inline constexpr std::size_t kMaxVoices = 32;
 inline constexpr std::size_t kNumPatterns = 8;
 inline constexpr int kMaxChokeGroups = 4;
+inline constexpr std::size_t kMaxSongSteps = 32;
 
 inline constexpr std::array<std::uint32_t, 16> kDefaultPadPalette = {
     0xffe11d48U, 0xfff97316U, 0xfff59e0bU, 0xffeab308U,
@@ -68,6 +69,20 @@ struct PadSettings
     int chokeGroup = 0;            // 0 = none, 1..4 = choke group
     std::uint32_t colourArgb = 0xfff97316U;
 
+    // Time-Stretch / BPM Sync
+    bool stretchEnabled = false;
+    int stretchBeats = 4;          // 1, 2, 4, 8, 16 beats
+
+    // Mixer & Per-Pad FX
+    float eqLowDb = 0.0f;          // [-12.0, +12.0]
+    float eqMidDb = 0.0f;          // [-12.0, +12.0]
+    float eqHighDb = 0.0f;         // [-12.0, +12.0]
+    float compAmount = 0.0f;       // [0.0, 1.0]
+    float delaySend = 0.0f;        // [0.0, 1.0]
+    float reverbSend = 0.0f;       // [0.0, 1.0]
+    bool mute = false;
+    bool solo = false;
+
     void sanitize() noexcept
     {
         startNormalized = std::clamp(startNormalized, 0.0f, 0.999f);
@@ -78,6 +93,34 @@ struct PadSettings
         attackMs = std::clamp(attackMs, 0.0f, 2000.0f);
         releaseMs = std::clamp(releaseMs, 1.0f, 5000.0f);
         chokeGroup = std::clamp(chokeGroup, 0, kMaxChokeGroups);
+        stretchBeats = std::clamp(stretchBeats, 1, 32);
+        eqLowDb = std::clamp(eqLowDb, -12.0f, 12.0f);
+        eqMidDb = std::clamp(eqMidDb, -12.0f, 12.0f);
+        eqHighDb = std::clamp(eqHighDb, -12.0f, 12.0f);
+        compAmount = std::clamp(compAmount, 0.0f, 1.0f);
+        delaySend = std::clamp(delaySend, 0.0f, 1.0f);
+        reverbSend = std::clamp(reverbSend, 0.0f, 1.0f);
+    }
+};
+
+struct SendBusParams
+{
+    float delayReturn = 0.65f;     // [0.0, 1.0]
+    float delayFeedback = 0.42f;   // [0.0, 0.88]
+    int delayDivision = 8;         // 4 = 1/4, 6 = 1/8 dotted, 8 = 1/8, 16 = 1/16
+    float reverbReturn = 0.60f;    // [0.0, 1.0]
+    float reverbDecay = 0.78f;     // [0.2, 0.95]
+    double bpm = 120.0;
+
+    void sanitize() noexcept
+    {
+        delayReturn = std::clamp(delayReturn, 0.0f, 1.0f);
+        delayFeedback = std::clamp(delayFeedback, 0.0f, 0.88f);
+        if (delayDivision != 4 && delayDivision != 6 && delayDivision != 8 && delayDivision != 16)
+            delayDivision = 8;
+        reverbReturn = std::clamp(reverbReturn, 0.0f, 1.0f);
+        reverbDecay = std::clamp(reverbDecay, 0.2f, 0.95f);
+        bpm = std::clamp(bpm, 40.0, 240.0);
     }
 };
 

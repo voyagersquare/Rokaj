@@ -1,10 +1,12 @@
 #pragma once
 
 #include "../PluginProcessor.h"
+#include "rokaj/dsp/SampleSlicer.h"
 
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
+#include <vector>
 
 namespace rokaj::ui
 {
@@ -23,31 +25,55 @@ public:
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
 private:
     enum class DragHandle
     {
         None,
         Start,
-        End
+        End,
+        PanView
     };
 
     void setupKnob(juce::Slider& slider, juce::Label& label, const juce::String& title, double minVal, double maxVal, double step, const juce::String& suffix);
     void pushSettingsToProcessor();
+    void setZoom(float newZoom, float anchorNormalized);
+    void runAutoChopTransient();
+    void showSliceMenu();
+    void showColorMenu();
     [[nodiscard]] juce::Rectangle<float> getWaveformArea() const noexcept;
+    [[nodiscard]] float normToScreenX(float norm, const juce::Rectangle<float>& wf) const noexcept;
+    [[nodiscard]] float screenXToNorm(float x, const juce::Rectangle<float>& wf) const noexcept;
 
     RokajAudioProcessor& processor_;
     bool suppressCallbacks_ = false;
     DragHandle activeHandle_ = DragHandle::None;
+    float panDragStartX_ = 0.0f;
+    float panDragStartView_ = 0.0f;
+    float zoom_ = 1.0f;
+    float viewStart_ = 0.0f;
+
+    std::vector<rokaj::dsp::SliceRange> previewSlices_;
     juce::Rectangle<int> waveformBounds_;
 
     juce::Label titleLabel_;
     juce::Label infoLabel_;
+    juce::TextButton colorButton_ { "" };
 
-    juce::TextButton loadButton_ { "Load..." };
+    juce::TextButton loadButton_ { "Load" };
     juce::TextButton cropButton_ { "Crop" };
     juce::TextButton normalizeButton_ { "Norm" };
     juce::TextButton clearButton_ { "Clear" };
+    juce::TextButton zoomOutButton_ { "-" };
+    juce::TextButton zoomFitButton_ { "Fit" };
+    juce::TextButton zoomInButton_ { "+" };
+
+    // Auto-Chop / Slicing bar
+    juce::TextButton autoChopButton_ { "Auto-Chop" };
+    juce::TextButton sliceGridButton_ { "Slice..." };
+    juce::TextButton applySlicesButton_ { "To Pads" };
+    juce::Slider chopSensSlider_;
 
     juce::Slider gainSlider_;
     juce::Slider pitchSlider_;
@@ -64,7 +90,8 @@ private:
     juce::TextButton oneShotButton_ { "1-SHOT" };
     juce::TextButton loopButton_ { "LOOP" };
     juce::TextButton reverseButton_ { "REV" };
-    juce::Label chokeLabel_;
+    juce::TextButton stretchButton_ { "STRETCH" };
+    juce::ComboBox stretchBeatsCombo_;
     juce::ComboBox chokeCombo_;
 
     std::unique_ptr<juce::FileChooser> fileChooser_;

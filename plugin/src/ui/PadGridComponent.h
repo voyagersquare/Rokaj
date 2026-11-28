@@ -19,8 +19,12 @@ public:
     std::function<void()> onSamplesChanged;
     std::function<void(std::size_t, rokaj::dsp::RecordSource)> onRequestRecordToPad;
 
+    void setSwapMode(bool enabled) noexcept { swapMode_ = enabled; repaint(); }
+    [[nodiscard]] bool isSwapMode() const noexcept { return swapMode_; }
+
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
 
     // FileDragAndDropTarget
@@ -38,8 +42,11 @@ private:
     void openFileChooserForPad(std::size_t padIndex);
 
     RokajAudioProcessor& processor_;
+    bool swapMode_ = false;
     int dragHoverLocalPad_ = -1;
     int heldPadIndex_ = -1;
+    int swapSourcePad_ = -1;
+    int swapTargetLocalPad_ = -1;
     std::unique_ptr<juce::FileChooser> fileChooser_;
 };
 

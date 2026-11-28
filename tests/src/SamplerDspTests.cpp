@@ -1,6 +1,8 @@
+#include "rokaj/dsp/MixerBus.h"
 #include "rokaj/dsp/PatternSequencer.h"
 #include "rokaj/dsp/PerformFx.h"
 #include "rokaj/dsp/RokajEngine.h"
+#include "rokaj/dsp/SampleSlicer.h"
 #include "rokaj/dsp/SamplerEngine.h"
 #include "rokaj/dsp/SmoothedValue.h"
 #include "rokaj/dsp/SpscQueue.h"
@@ -355,4 +357,198 @@ TEST_CASE("RokajEngine integrates commands, resampling, and offline pattern rend
     const SampleBuffer rendered = engine.renderPatternOffline(0, 48000.0);
     REQUIRE(rendered.numSamples() == 96000);
     REQUIRE(rendered.left[10] == Approx(0.5f).margin(1e-3f));
+}
+
+TEST_CASE("SampleSlicer slices equally and detects transient drum hits", "[dsp][slicer]")
+{
+    const auto eq = SampleSlicer::sliceEqual(0.2f, 0.8f, 4);
+    REQUIRE(eq.size() == 4);
+    REQUIRE(eq.front().startNormalized == Approx(0.2f).margin(1e-5f));
+    REQUIRE(eq.back().endNormalized == Approx(0.8f).margin(1e-5f));
+    for (std::size_t i = 0; i + 1 < eq.size(); ++i)
+        REQUIRE(eq[i].endNormalized == Approx(eq[i + 1].startNormalized).margin(1e-5f));
+
+    // Create a 1.0s synthetic drum loop with 4 distinct hits at 0.0s, 0.25s, 0.50s, 0.75s
+    SampleBuffer loop {};
+    loop.sampleRate = 48000.0;
+    loop.left.assign(48000, 0.0f);
+    loop.right.assign(48000, 0.0f);
+    for (int hit = 0; hit < 4; ++hit)
+    {
+        const std::size_t start = static_cast<std::size_t>(hit) * 12000;
+        for (std::size_t i = 0; i < 3000; ++i)
+        {
+            const float env = std::exp(-static_cast<float>(i) / 400.0f);
+            const float s = env * 0.9f;
+            loop.left[start + i] = s;
+            loop.right[start + i] = s;
+        }
+    }
+
+    const auto slices = SampleSlicer::sliceByTransients(loop, 0.0f, 1.0f, 0.6f, 16, 80.0);
+    REQUIRE(slices.size() == 4);
+    REQUIRE(slices[1].startNormalized == Approx(0.25f).margin(0.03f));
+    REQUIRE(slices[2].startNormalized == Approx(0.50f).margin(0.03f));
+    REQUIRE(slices[3].startNormalized == Approx(0.75f).margin(0.03f));
+}
+
+TEST_CASE("SamplerEngine Time-Stretch locks sample duration to BPM beats", "[dsp][stretch]")
+{
+    SamplerEngine engine;
+    engine.prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 512, .numChannels = 2 });
+    engine.setBpm(120.0); // 4 beats = 2.0 seconds = 96000 samples
+
+    // 1.0 second sample stretched to 2.0 seconds (4 beats @ 120 BPM)
+    engine.setPadSample(0, makeSineSample(48000, 220.0, 48000.0));
+    PadSettings s {};
+    s.attackMs = 0.0f;
+    s.stretchEnabled = true;
+    s.stretchBeats = 4;
+    engine.setPadSettings(0, s);
+
+    engine.triggerPad(0, 1.0f);
+
+    // Render 1.5 seconds (72000 samples): must STILL be playing past original 1.0s length!
+    std::vector<float> outL(72000, 0.0f);
+    std::vector<float> outR(72000, 0.0f);
+    engine.renderBlock(outL.data(), outR.data(), outL.size());
+    REQUIRE(engine.isPadPlaying(0));
+    REQUIRE(computeRms(std::vector<float>(outL.begin() + 50000, outL.end())) > 0.3f);
+
+    // Render another 0.6 seconds (28800 samples): total 2.1s -> one-shot should finish cleanly
+    std::vector<float> tailL(28800, 0.0f);
+    std::vector<float> tailR(28800, 0.0f);
+    engine.renderBlock(tailL.data(), tailR.data(), tailL.size());
+    REQUIRE_FALSE(engine.isPadPlaying(0));
+}
+
+TEST_CASE("MixerBus processes EQ, Mute/Solo, Compressor, and Delay/Reverb sends", "[dsp][mixer]")
+{
+    MixerBus mixer;
+    mixer.prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 1024, .numChannels = 2 });
+    SendBusParams bus {};
+    bus.bpm = 120.0;
+    bus.delayDivision = 16; // 1/16 note = 0.125s = 6000 samples
+    bus.delayReturn = 0.8f;
+    bus.reverbReturn = 0.8f;
+    mixer.setSendBusParams(bus);
+
+    // Mute silences output
+    PadSettings muted {};
+    muted.mute = true;
+    std::vector<float> padL(512, 0.5f);
+    std::vector<float> padR(512, 0.5f);
+    std::vector<float> masterL(512, 0.0f);
+    std::vector<float> masterR(512, 0.0f);
+    mixer.clearSendAccumulators(512);
+    mixer.processPadStrip(0, muted, false, padL.data(), padR.data(), masterL.data(), masterR.data(), 512);
+    REQUIRE(computeRms(masterL) == Approx(0.0f).margin(1e-6f));
+
+    // High-shelf boost increases 8kHz sine amplitude
+    auto highSine = makeSineSample(1024, 8000.0, 48000.0);
+    PadSettings eqPad {};
+    eqPad.eqHighDb = 9.0f;
+    std::vector<float> eqMasterL(1024, 0.0f);
+    std::vector<float> eqMasterR(1024, 0.0f);
+    std::vector<float> inL = highSine->left;
+    std::vector<float> inR = highSine->right;
+    mixer.clearSendAccumulators(1024);
+    mixer.processPadStrip(1, eqPad, false, inL.data(), inR.data(), eqMasterL.data(), eqMasterR.data(), 1024);
+    REQUIRE(computeRms(eqMasterL) > computeRms(highSine->left) * 1.5f);
+
+    // Delay & Reverb send produces delayed echo after 6000 samples
+    mixer.reset();
+    PadSettings sendPad {};
+    sendPad.delaySend = 1.0f;
+    sendPad.reverbSend = 0.8f;
+    float lateEnergy = 0.0f;
+    for (int blk = 0; blk < 20; ++blk)
+    {
+        std::vector<float> bPadL(512, blk == 0 ? 0.8f : 0.0f);
+        std::vector<float> bPadR(512, blk == 0 ? 0.8f : 0.0f);
+        std::vector<float> bMasL(512, 0.0f);
+        std::vector<float> bMasR(512, 0.0f);
+        mixer.clearSendAccumulators(512);
+        mixer.processPadStrip(2, sendPad, false, bPadL.data(), bPadR.data(), bMasL.data(), bMasR.data(), 512);
+        mixer.processSendReturns(bMasL.data(), bMasR.data(), 512);
+        if (blk >= 10)
+            lateEnergy += computeRms(bMasL);
+    }
+    REQUIRE(lateEnergy > 0.2f);
+}
+
+TEST_CASE("PatternSequencer supports Count-In, Song Mode chaining, and step velocity", "[dsp][sequencer]")
+{
+    PatternSequencer seq;
+    seq.prepare(48000.0);
+    seq.setBpm(120.0); // 24000 samples/beat
+    seq.setPatternLengthBars(0, 1); // 4 beats
+    seq.setPatternLengthBars(1, 1); // 4 beats
+    seq.toggleStepEvent(0, 0.0, 0, 1.0f, 0);
+    seq.setStepVelocity(0, 0.0, 0, 0.42f);
+    seq.toggleStepEvent(1, 0.0, 1, 0.9f, 0);
+
+    // Count-in delays pattern start by 4 beats (96000 samples)
+    seq.setCountInEnabled(true);
+    seq.setRecording(true);
+    seq.setPlaying(true);
+    REQUIRE(seq.isCountingIn());
+
+    std::vector<SequencerTrigger> trigs;
+    std::vector<float> outL(48000, 0.0f);
+    std::vector<float> outR(48000, 0.0f);
+    seq.process(48000, outL.data(), outR.data(), [&](const SequencerTrigger& t) { trigs.push_back(t); });
+    REQUIRE(seq.isCountingIn());
+    REQUIRE(trigs.empty());
+    REQUIRE(computeRms(outL) > 0.01f); // Count-in metronome clicks are audible
+
+    // Finish remaining 2 beats of count-in + 1 beat of pattern 0
+    std::vector<float> outL2(72000, 0.0f);
+    std::vector<float> outR2(72000, 0.0f);
+    seq.process(72000, outL2.data(), outR2.data(), [&](const SequencerTrigger& t) { trigs.push_back(t); });
+    REQUIRE_FALSE(seq.isCountingIn());
+    REQUIRE(trigs.size() == 1);
+    REQUIRE(trigs[0].padIndex == 0);
+    REQUIRE(trigs[0].velocity == Approx(0.42f).margin(1e-4f));
+
+    // Song Mode transitions automatically from Pattern 0 -> Pattern 1 after 1 bar (96000 samples)
+    seq.setPlaying(false);
+    seq.setRecording(false);
+    seq.setCountInEnabled(false);
+    seq.setSongChain({ 0, 1 });
+    seq.setSongModeEnabled(true);
+    seq.setPlaying(true);
+
+    trigs.clear();
+    std::vector<float> songL(120000, 0.0f);
+    std::vector<float> songR(120000, 0.0f);
+    seq.process(120000, songL.data(), songR.data(), [&](const SequencerTrigger& t) { trigs.push_back(t); });
+    REQUIRE(trigs.size() == 2);
+    REQUIRE(trigs[0].padIndex == 0);
+    REQUIRE(trigs[1].padIndex == 1);
+    REQUIRE(seq.getActivePatternIndex() == 1);
+}
+
+TEST_CASE("RokajEngine renders multi-pattern Song Mode offline", "[dsp][engine]")
+{
+    RokajEngine engine;
+    engine.prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 512, .numChannels = 2 });
+    engine.setPadSample(0, makeConstantSample(1000, 0.5f, 48000.0));
+    PadSettings s {};
+    s.attackMs = 0.0f;
+    engine.setPadSettingsImmediate(0, s);
+
+    Pattern p0 {};
+    p0.lengthBars = 1;
+    p0.events.push_back({ 0.0, 0, 1.0f, 0 });
+    Pattern p1 {};
+    p1.lengthBars = 1;
+    p1.events.push_back({ 0.0, 0, 0.5f, 0 });
+    engine.setPatternImmediate(0, p0);
+    engine.setPatternImmediate(1, p1);
+
+    const SampleBuffer song = engine.renderSongOffline({ 0, 1 }, 48000.0);
+    REQUIRE(song.numSamples() == 192000); // 2 bars @ 120 BPM = 4.0s
+    REQUIRE(song.left[10] == Approx(0.5f).margin(1e-2f));
+    REQUIRE(song.left[96010] == Approx(0.25f).margin(1e-2f));
 }

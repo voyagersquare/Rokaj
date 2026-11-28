@@ -20,19 +20,21 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     , waveformEditor_(processor)
     , chromaticKeyboard_(processor)
     , sequencerView_(processor)
+    , mixerView_(processor)
     , performView_(processor)
 {
     setLookAndFeel(&lookAndFeel_);
     setWantsKeyboardFocus(true);
 
-    // Top Mode Tabs
-    for (auto* btn : { &sampleTabBtn_, &sequenceTabBtn_, &performTabBtn_ })
+    // 4 Mode Tabs
+    for (auto* btn : { &sampleTabBtn_, &sequenceTabBtn_, &mixerTabBtn_, &performTabBtn_ })
     {
         btn->setClickingTogglesState(false);
         addAndMakeVisible(*btn);
     }
     sampleTabBtn_.onClick = [this] { setActiveTab(TabMode::Sample); };
     sequenceTabBtn_.onClick = [this] { setActiveTab(TabMode::Sequence); };
+    mixerTabBtn_.onClick = [this] { setActiveTab(TabMode::Mixer); };
     performTabBtn_.onClick = [this] { setActiveTab(TabMode::Perform); };
 
     // Transport
@@ -106,12 +108,19 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
     {
         auto& btn = bankButtons_[b];
-        btn.setButtonText(juce::String::charToString(static_cast<char>('A' + b)));
+        btn.setButtonText(juce::String::charToString(static_cast<juce::juce_wchar>('A' + b)));
         btn.onClick = [this, b] { selectBank(b); };
         addAndMakeVisible(btn);
     }
 
-    // Pad recording source & controls
+    swapModeButton_.setClickingTogglesState(true);
+    swapModeButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentAmber);
+    swapModeButton_.setTooltip("Drag any pad onto another pad to swap them (or hold Shift+Drag)");
+    swapModeButton_.onClick = [this] {
+        padGrid_.setSwapMode(swapModeButton_.getToggleState());
+    };
+    addAndMakeVisible(swapModeButton_);
+
     recSourceCombo_.addItem("Mic / In", 1);
     recSourceCombo_.addItem("Resample", 2);
     recSourceCombo_.setSelectedId(1, juce::dontSendNotification);
@@ -143,6 +152,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     padGrid_.onSamplesChanged = [this] {
         waveformEditor_.syncFromSelectedPad();
         sequencerView_.syncFromProcessor();
+        mixerView_.syncFromProcessor();
     };
     padGrid_.onRequestRecordToPad = [this](std::size_t pad, rokaj::dsp::RecordSource src) {
         recSourceCombo_.setSelectedId(src == rokaj::dsp::RecordSource::ResampleMaster ? 2 : 1, juce::dontSendNotification);
@@ -152,9 +162,15 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     waveformEditor_.onPadModified = [this] {
         padGrid_.repaint();
         sequencerView_.repaint();
+        mixerView_.syncFromProcessor();
     };
 
     sequencerView_.onPatternModified = [this] {
+        padGrid_.repaint();
+        waveformEditor_.syncFromSelectedPad();
+    };
+
+    mixerView_.onMixerChanged = [this] {
         padGrid_.repaint();
         waveformEditor_.syncFromSelectedPad();
     };
@@ -167,11 +183,12 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     addAndMakeVisible(waveformEditor_);
     addChildComponent(chromaticKeyboard_);
     addChildComponent(sequencerView_);
+    addChildComponent(mixerView_);
     addChildComponent(performView_);
 
     setResizable(true, true);
-    setResizeLimits(960, 600, 1920, 1200);
-    setSize(1180, 720);
+    setResizeLimits(1020, 620, 1920, 1200);
+    setSize(1240, 740);
 
     selectBank(processor_.getActiveBank());
     setActiveTab(TabMode::Sample);
@@ -197,29 +214,35 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
 
     styleTab(sampleTabBtn_, mode == TabMode::Sample);
     styleTab(sequenceTabBtn_, mode == TabMode::Sequence);
+    styleTab(mixerTabBtn_, mode == TabMode::Mixer);
     styleTab(performTabBtn_, mode == TabMode::Perform);
 
     const bool isSample = (mode == TabMode::Sample);
     const bool isSeq = (mode == TabMode::Sequence);
+    const bool isMix = (mode == TabMode::Mixer);
     const bool isPerf = (mode == TabMode::Perform);
 
     padGrid_.setVisible(isSample);
     waveformEditor_.setVisible(isSample);
     chromaticKeyboard_.setVisible(isSample && chromaticToggle_.getToggleState());
+    swapModeButton_.setVisible(isSample);
     recSourceCombo_.setVisible(isSample);
     recPadButton_.setVisible(isSample);
     chromaticToggle_.setVisible(isSample);
 
     for (auto& b : bankButtons_)
-        b.setVisible(isSample || isSeq);
+        b.setVisible(isSample || isSeq || isMix);
 
     sequencerView_.setVisible(isSeq);
+    mixerView_.setVisible(isMix);
     performView_.setVisible(isPerf);
 
     if (isSample)
         waveformEditor_.syncFromSelectedPad();
     else if (isSeq)
         sequencerView_.syncFromProcessor();
+    else if (isMix)
+        mixerView_.syncFromProcessor();
     else if (isPerf)
         performView_.syncFromProcessor();
 
@@ -239,6 +262,7 @@ void RokajAudioProcessorEditor::selectBank(std::size_t bank)
             active ? rokaj::ui::colours::accentCyan : rokaj::ui::colours::bgCard);
     }
     waveformEditor_.syncFromSelectedPad();
+    mixerView_.syncFromProcessor();
     padGrid_.repaint();
     sequencerView_.repaint();
 }
@@ -271,6 +295,7 @@ void RokajAudioProcessorEditor::refreshAllViews()
     selectBank(processor_.getActiveBank());
     waveformEditor_.syncFromSelectedPad();
     sequencerView_.syncFromProcessor();
+    mixerView_.syncFromProcessor();
     performView_.syncFromProcessor();
     padGrid_.repaint();
 }
@@ -281,7 +306,13 @@ void RokajAudioProcessorEditor::timerCallback()
     processor_.pollRecordingBuffer();
 
     const bool playing = processor_.getEngine().isSequencerPlaying();
-    if (playButton_.getToggleState() != playing)
+    const bool countingIn = processor_.getEngine().isCountingIn();
+    if (countingIn)
+    {
+        playButton_.setToggleState(true, juce::dontSendNotification);
+        playButton_.setButtonText("IN: " + juce::String(processor_.getEngine().getCountInBeat()));
+    }
+    else if (playButton_.getToggleState() != playing || playButton_.getButtonText().startsWith("IN:"))
     {
         playButton_.setToggleState(playing, juce::dontSendNotification);
         playButton_.setButtonText(playing ? "STOP" : "PLAY");
@@ -293,7 +324,6 @@ void RokajAudioProcessorEditor::timerCallback()
         recPadButton_.setButtonText("STOP " + juce::String(sec, 1) + "s");
     }
 
-    // Smooth peak meter decay
     const float targetL = processor_.getEngine().getOutputPeakLeft();
     const float targetR = processor_.getEngine().getOutputPeakRight();
     const float targetIn = processor_.getEngine().getInputPeak();
@@ -310,6 +340,10 @@ void RokajAudioProcessorEditor::timerCallback()
     {
         sequencerView_.repaint();
     }
+    else if (activeTab_ == TabMode::Mixer)
+    {
+        mixerView_.repaint();
+    }
 
     repaint(masterMeterBounds_);
     if (activeTab_ == TabMode::Sample)
@@ -320,22 +354,19 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(rokaj::ui::colours::bgDark);
 
-    // Top navigation bar
     const auto header = getLocalBounds().removeFromTop(54);
     g.setColour(rokaj::ui::colours::bgPanel);
     g.fillRect(header);
     g.setColour(rokaj::ui::colours::border);
     g.drawHorizontalLine(header.getBottom() - 1, 0.0f, static_cast<float>(getWidth()));
 
-    // Brand mark
     g.setColour(rokaj::ui::colours::accent);
     g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
-    g.drawText("ROKAJ", 16, 8, 92, 24, juce::Justification::centredLeft);
+    g.drawText("ROKAJ", 14, 8, 86, 24, juce::Justification::centredLeft);
     g.setColour(rokaj::ui::colours::textMuted);
-    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-    g.drawText("SAMPLER  •  WIN11", 16, 32, 102, 14, juce::Justification::centredLeft);
+    g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+    g.drawText("SAMPLER PRO • WIN11", 14, 32, 108, 14, juce::Justification::centredLeft);
 
-    // Master stereo peak meter
     if (!masterMeterBounds_.isEmpty())
     {
         const auto m = masterMeterBounds_.toFloat();
@@ -352,7 +383,6 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
         g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + halfH + 2.0f, wR, halfH, 2.0f);
     }
 
-    // Input level meter in Sample mode
     if (activeTab_ == TabMode::Sample && !inputMeterBounds_.isEmpty())
     {
         const auto m = inputMeterBounds_.toFloat();
@@ -370,74 +400,75 @@ void RokajAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds();
 
-    // Header bar
-    auto header = area.removeFromTop(54).reduced(12, 11);
-    header.removeFromLeft(108); // brand logo area
+    auto header = area.removeFromTop(54).reduced(10, 11);
+    header.removeFromLeft(112);
 
-    // Mode tabs
-    sampleTabBtn_.setBounds(header.removeFromLeft(74));
-    header.removeFromLeft(4);
-    sequenceTabBtn_.setBounds(header.removeFromLeft(84));
-    header.removeFromLeft(4);
-    performTabBtn_.setBounds(header.removeFromLeft(78));
-    header.removeFromLeft(14);
+    // 4 Mode Tabs
+    sampleTabBtn_.setBounds(header.removeFromLeft(66));
+    header.removeFromLeft(3);
+    sequenceTabBtn_.setBounds(header.removeFromLeft(78));
+    header.removeFromLeft(3);
+    mixerTabBtn_.setBounds(header.removeFromLeft(58));
+    header.removeFromLeft(3);
+    performTabBtn_.setBounds(header.removeFromLeft(72));
+    header.removeFromLeft(10);
 
     // Transport
-    playButton_.setBounds(header.removeFromLeft(56));
-    header.removeFromLeft(4);
-    seqRecButton_.setBounds(header.removeFromLeft(68));
-    header.removeFromLeft(4);
-    metroButton_.setBounds(header.removeFromLeft(56));
-    header.removeFromLeft(6);
-    bpmSlider_.setBounds(header.removeFromLeft(88));
-    header.removeFromLeft(6);
-    quantizeCombo_.setBounds(header.removeFromLeft(74));
+    playButton_.setBounds(header.removeFromLeft(52));
+    header.removeFromLeft(3);
+    seqRecButton_.setBounds(header.removeFromLeft(64));
+    header.removeFromLeft(3);
+    metroButton_.setBounds(header.removeFromLeft(54));
+    header.removeFromLeft(5);
+    bpmSlider_.setBounds(header.removeFromLeft(82));
+    header.removeFromLeft(5);
+    quantizeCombo_.setBounds(header.removeFromLeft(70));
 
-    // Right side: project buttons + master meter + master gain
-    demoKitButton_.setBounds(header.removeFromRight(52));
-    header.removeFromRight(4);
-    exportButton_.setBounds(header.removeFromRight(58));
-    header.removeFromRight(4);
-    loadButton_.setBounds(header.removeFromRight(48));
-    header.removeFromRight(4);
-    saveButton_.setBounds(header.removeFromRight(48));
-    header.removeFromRight(10);
+    // Right side
+    demoKitButton_.setBounds(header.removeFromRight(48));
+    header.removeFromRight(3);
+    exportButton_.setBounds(header.removeFromRight(54));
+    header.removeFromRight(3);
+    loadButton_.setBounds(header.removeFromRight(44));
+    header.removeFromRight(3);
+    saveButton_.setBounds(header.removeFromRight(44));
+    header.removeFromRight(8);
 
-    masterMeterBounds_ = header.removeFromRight(68).reduced(0, 6);
-    header.removeFromRight(6);
-    masterSlider_.setBounds(header.removeFromRight(std::min(90, std::max(50, header.getWidth()))));
+    masterMeterBounds_ = header.removeFromRight(58).reduced(0, 6);
+    header.removeFromRight(5);
+    masterSlider_.setBounds(header.removeFromRight(std::min(80, std::max(46, header.getWidth()))));
 
-    // Main content body
     auto body = area.reduced(12, 10);
 
     if (activeTab_ == TabMode::Sample)
     {
-        const int leftW = static_cast<int>(static_cast<float>(body.getWidth()) * 0.53f);
+        const int leftW = static_cast<int>(static_cast<float>(body.getWidth()) * 0.51f);
         auto leftCol = body.removeFromLeft(leftW);
         body.removeFromLeft(12);
         auto rightCol = body;
 
-        // Top toolbar over pads: Banks A/B/C/D + Rec controls + Keys toggle
-        auto padBar = leftCol.removeFromTop(30);
+        auto padBar = leftCol.removeFromTop(28);
         for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
         {
-            bankButtons_[b].setBounds(padBar.removeFromLeft(34));
-            padBar.removeFromLeft(4);
+            bankButtons_[b].setBounds(padBar.removeFromLeft(32));
+            padBar.removeFromLeft(3);
         }
+        padBar.removeFromLeft(4);
+        swapModeButton_.setBounds(padBar.removeFromLeft(50));
 
-        chromaticToggle_.setBounds(padBar.removeFromRight(56));
-        padBar.removeFromRight(6);
-        recPadButton_.setBounds(padBar.removeFromRight(88));
-        padBar.removeFromRight(6);
-        recSourceCombo_.setBounds(padBar.removeFromRight(88));
-        padBar.removeFromRight(6);
-        inputMeterBounds_ = padBar.reduced(2, 6);
+        chromaticToggle_.setBounds(padBar.removeFromRight(52));
+        padBar.removeFromRight(5);
+        recPadButton_.setBounds(padBar.removeFromRight(82));
+        padBar.removeFromRight(5);
+        recSourceCombo_.setBounds(padBar.removeFromRight(82));
+        padBar.removeFromRight(5);
+        inputMeterBounds_ = padBar.reduced(2, 5);
 
         leftCol.removeFromTop(8);
 
         if (chromaticToggle_.getToggleState())
         {
-            auto keysArea = leftCol.removeFromBottom(86);
+            auto keysArea = leftCol.removeFromBottom(84);
             leftCol.removeFromBottom(8);
             chromaticKeyboard_.setBounds(keysArea);
         }
@@ -445,16 +476,20 @@ void RokajAudioProcessorEditor::resized()
         padGrid_.setBounds(leftCol);
         waveformEditor_.setBounds(rightCol);
     }
-    else if (activeTab_ == TabMode::Sequence)
+    else if (activeTab_ == TabMode::Sequence || activeTab_ == TabMode::Mixer)
     {
-        auto bankBar = body.removeFromTop(28);
+        auto bankBar = body.removeFromTop(26);
         for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
         {
-            bankButtons_[b].setBounds(bankBar.removeFromLeft(40));
-            bankBar.removeFromLeft(5);
+            bankButtons_[b].setBounds(bankBar.removeFromLeft(38));
+            bankBar.removeFromLeft(4);
         }
         body.removeFromTop(8);
-        sequencerView_.setBounds(body);
+
+        if (activeTab_ == TabMode::Sequence)
+            sequencerView_.setBounds(body);
+        else
+            mixerView_.setBounds(body);
     }
     else if (activeTab_ == TabMode::Perform)
     {
@@ -471,23 +506,32 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    if (key == juce::KeyPress::F1Key)
+    if (key.getModifiers().isCommandDown())
     {
-        setActiveTab(TabMode::Sample);
-        return true;
-    }
-    if (key == juce::KeyPress::F2Key)
-    {
-        setActiveTab(TabMode::Sequence);
-        return true;
-    }
-    if (key == juce::KeyPress::F3Key)
-    {
-        setActiveTab(TabMode::Perform);
-        return true;
+        const auto ch = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+        if (ch == 'Z')
+        {
+            if (key.getModifiers().isShiftDown())
+                processor_.redoPatternEdit();
+            else
+                processor_.undoPatternEdit();
+            sequencerView_.syncFromProcessor();
+            return true;
+        }
+        if (ch == 'Y')
+        {
+            processor_.redoPatternEdit();
+            sequencerView_.syncFromProcessor();
+            return true;
+        }
     }
 
-    const int code = juce::CharacterFunctions::toUpperCase(key.getKeyCode());
+    if (key == juce::KeyPress::F1Key) { setActiveTab(TabMode::Sample); return true; }
+    if (key == juce::KeyPress::F2Key) { setActiveTab(TabMode::Sequence); return true; }
+    if (key == juce::KeyPress::F3Key) { setActiveTab(TabMode::Mixer); return true; }
+    if (key == juce::KeyPress::F4Key) { setActiveTab(TabMode::Perform); return true; }
+
+    const int code = static_cast<int>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode())));
     for (std::size_t i = 0; i < kPadKeyCodes.size(); ++i)
     {
         if (code == kPadKeyCodes[i])
@@ -563,7 +607,8 @@ void RokajAudioProcessorEditor::showExportMenu()
 {
     juce::PopupMenu menu;
     menu.addItem(1, "Export Active Pattern Loop to WAV (24-bit)...");
-    menu.addItem(2, "Export Selected Pad to WAV (24-bit)...");
+    menu.addItem(2, "Export Full Song Chain to WAV (24-bit)...");
+    menu.addItem(3, "Export Selected Pad to WAV (24-bit)...");
 
     menu.showMenuAsync(juce::PopupMenu::Options {}.withTargetComponent(&exportButton_), [this](int choice) {
         if (choice == 1)
@@ -585,6 +630,24 @@ void RokajAudioProcessorEditor::showExportMenu()
                 });
         }
         else if (choice == 2)
+        {
+            fileChooser_ = std::make_unique<juce::FileChooser>(
+                "Export Full Song WAV",
+                juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile("RokajSong.wav"),
+                "*.wav");
+            fileChooser_->launchAsync(
+                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                [this](const juce::FileChooser& chooser) {
+                    auto f = chooser.getResult();
+                    if (f != juce::File {})
+                    {
+                        if (!f.hasFileExtension(".wav"))
+                            f = f.withFileExtension(".wav");
+                        (void) processor_.exportSongWav(f);
+                    }
+                });
+        }
+        else if (choice == 3)
         {
             fileChooser_ = std::make_unique<juce::FileChooser>(
                 "Export Selected Pad WAV",

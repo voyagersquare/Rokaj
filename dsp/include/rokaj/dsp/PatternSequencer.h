@@ -51,11 +51,22 @@ public:
     void setSwing(float swingAmount) noexcept;         // [0.0, 0.5]
     void setQuantizeDivision(int division) noexcept;   // 0=off, 4, 8, 16, 32
     void setMetronomeEnabled(bool enabled) noexcept;
+    void setCountInEnabled(bool enabled) noexcept;
     void setActivePatternIndex(std::size_t patternIndex) noexcept;
     void setPatternLengthBars(std::size_t patternIndex, int bars) noexcept;
 
+    // Song Mode (Pattern Chaining)
+    void setSongModeEnabled(bool enabled) noexcept;
+    void setSongChain(const std::vector<std::size_t>& chain);
+    [[nodiscard]] bool isSongModeEnabled() const noexcept { return songMode_; }
+    [[nodiscard]] const std::vector<std::size_t>& getSongChain() const noexcept { return songChain_; }
+    [[nodiscard]] std::size_t getCurrentSongStep() const noexcept { return songStepIndex_; }
+
     [[nodiscard]] bool isPlaying() const noexcept { return playing_; }
     [[nodiscard]] bool isRecording() const noexcept { return recording_; }
+    [[nodiscard]] bool isCountingIn() const noexcept { return countingIn_; }
+    [[nodiscard]] int getCountInBeat() const noexcept { return countInBeat_; }
+    [[nodiscard]] bool isCountInEnabled() const noexcept { return countInEnabled_; }
     [[nodiscard]] double getBpm() const noexcept { return bpm_; }
     [[nodiscard]] float getSwing() const noexcept { return swing_; }
     [[nodiscard]] int getQuantizeDivision() const noexcept { return quantizeDivision_; }
@@ -63,19 +74,17 @@ public:
     [[nodiscard]] std::size_t getActivePatternIndex() const noexcept { return activePattern_; }
     [[nodiscard]] double getCurrentBeat() const noexcept { return currentBeat_; }
 
-    // Pattern editing (call from message thread when syncing or via snapshot)
     void setPattern(std::size_t patternIndex, const Pattern& pattern);
     [[nodiscard]] const Pattern& getPattern(std::size_t patternIndex) const noexcept;
     void clearPattern(std::size_t patternIndex);
     void copyPattern(std::size_t srcIndex, std::size_t dstIndex);
 
-    // Record/toggle events
     void recordLiveHit(std::size_t padIndex, float velocity = 1.0f, int semitoneOffset = 0);
     void toggleStepEvent(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity = 0.9f, int semitoneOffset = 0);
+    void setStepVelocity(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity);
 
     [[nodiscard]] static double quantizeBeat(double beat, int division, double loopLengthBeats) noexcept;
 
-    // Advance playhead for numSamples; invokes triggerCallback for each scheduled hit and adds metronome click to outL/outR.
     template <typename TriggerFn>
     void process(std::size_t numSamples, float* outL, float* outR, TriggerFn&& onTrigger) noexcept;
 
@@ -87,6 +96,15 @@ private:
     double sampleRate_ = 44100.0;
     bool playing_ = false;
     bool recording_ = false;
+    bool countInEnabled_ = false;
+    bool countingIn_ = false;
+    double countInProgress_ = 0.0; // [0.0, 4.0) beats
+    int countInBeat_ = 0;          // 1..4 while counting in
+
+    bool songMode_ = false;
+    std::vector<std::size_t> songChain_ {};
+    std::size_t songStepIndex_ = 0;
+
     double bpm_ = 120.0;
     float swing_ = 0.0f;
     int quantizeDivision_ = 16;
@@ -97,7 +115,6 @@ private:
 
     std::array<Pattern, kNumPatterns> patterns_ {};
 
-    // Simple click synthesizer state
     double clickPhase_ = 0.0;
     double clickPhaseInc_ = 0.0;
     float clickEnv_ = 0.0f;
@@ -110,50 +127,91 @@ void PatternSequencer::process(std::size_t numSamples, float* outL, float* outR,
     if (numSamples == 0 || !playing_ || sampleRate_ <= 0.0)
         return;
 
+    const double beatsPerSample = (bpm_ / 60.0) / sampleRate_;
+    std::size_t startSample = 0;
+
+    // Handle 4-beat automatic Count-In before pattern recording starts
+    if (countingIn_)
+    {
+        for (std::size_t i = 0; i < numSamples; ++i)
+        {
+            const int wholeBeat = static_cast<int>(std::floor(countInProgress_));
+            if (wholeBeat != lastMetronomeBeat_)
+            {
+                lastMetronomeBeat_ = wholeBeat;
+                countInBeat_ = wholeBeat + 1;
+                triggerMetronomeClick(wholeBeat == 0);
+            }
+
+            if (outL != nullptr && outR != nullptr)
+            {
+                float cL = 0.0f;
+                float cR = 0.0f;
+                renderMetronomeSample(cL, cR);
+                outL[i] += cL;
+                outR[i] += cR;
+            }
+
+            countInProgress_ += beatsPerSample;
+            if (countInProgress_ >= 4.0)
+            {
+                countingIn_ = false;
+                countInBeat_ = 0;
+                currentBeat_ = 0.0;
+                lastMetronomeBeat_ = -1;
+                startSample = i + 1;
+                break;
+            }
+        }
+
+        if (countingIn_ || startSample >= numSamples)
+            return;
+    }
+
+    const std::size_t remaining = numSamples - startSample;
     const auto& pat = patterns_[activePattern_];
     const double loopLen = pat.lengthBeats();
-    const double beatsPerSample = (bpm_ / 60.0) / sampleRate_;
     const double blockStartBeat = currentBeat_;
-    const double blockEndBeat = blockStartBeat + beatsPerSample * static_cast<double>(numSamples);
+    const double blockEndBeat = blockStartBeat + beatsPerSample * static_cast<double>(remaining);
 
     const bool wrapped = blockEndBeat >= loopLen;
     const double wrappedEndBeat = wrapped ? (blockEndBeat - loopLen) : blockEndBeat;
 
+    // Determine pattern for second half if wrapping in Song Mode
+    std::size_t nextPattern = activePattern_;
+    if (wrapped && songMode_ && !songChain_.empty())
+    {
+        const std::size_t nextStep = (songStepIndex_ + 1) % songChain_.size();
+        nextPattern = std::min(songChain_[nextStep], kNumPatterns - 1);
+    }
+
+    // Events in current pattern before wrap (or entire block if no wrap)
     for (const auto& ev : pat.events)
     {
         double evBeat = applySwing(ev.beatPosition);
         if (evBeat >= loopLen)
             evBeat -= loopLen;
 
-        bool hitInBlock = false;
+        bool hit = false;
         double deltaBeats = 0.0;
-
         if (!wrapped)
         {
             if (evBeat >= blockStartBeat && evBeat < blockEndBeat)
             {
-                hitInBlock = true;
+                hit = true;
                 deltaBeats = evBeat - blockStartBeat;
             }
         }
-        else
+        else if (evBeat >= blockStartBeat && evBeat < loopLen)
         {
-            if (evBeat >= blockStartBeat && evBeat < loopLen)
-            {
-                hitInBlock = true;
-                deltaBeats = evBeat - blockStartBeat;
-            }
-            else if (evBeat >= 0.0 && evBeat < wrappedEndBeat)
-            {
-                hitInBlock = true;
-                deltaBeats = (loopLen - blockStartBeat) + evBeat;
-            }
+            hit = true;
+            deltaBeats = evBeat - blockStartBeat;
         }
 
-        if (hitInBlock)
+        if (hit)
         {
-            const auto offset = static_cast<std::size_t>(
-                std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(numSamples - 1)));
+            const auto offset = startSample + static_cast<std::size_t>(
+                std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(remaining - 1)));
             onTrigger(SequencerTrigger {
                 .sampleOffset = offset,
                 .padIndex = ev.padIndex,
@@ -163,11 +221,37 @@ void PatternSequencer::process(std::size_t numSamples, float* outL, float* outR,
         }
     }
 
-    // Metronome rendering sample-by-sample when active
+    // Events after loop wrap (either same pattern or next pattern in Song Mode)
+    if (wrapped)
+    {
+        const auto& nextPat = patterns_[nextPattern];
+        const double nextLen = nextPat.lengthBeats();
+        for (const auto& ev : nextPat.events)
+        {
+            double evBeat = applySwing(ev.beatPosition);
+            if (evBeat >= nextLen)
+                evBeat -= nextLen;
+
+            if (evBeat >= 0.0 && evBeat < wrappedEndBeat)
+            {
+                const double deltaBeats = (loopLen - blockStartBeat) + evBeat;
+                const auto offset = startSample + static_cast<std::size_t>(
+                    std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(remaining - 1)));
+                onTrigger(SequencerTrigger {
+                    .sampleOffset = offset,
+                    .padIndex = ev.padIndex,
+                    .velocity = ev.velocity,
+                    .semitoneOffset = ev.semitoneOffset
+                });
+            }
+        }
+    }
+
+    // Metronome rendering
     if (metronomeEnabled_ && outL != nullptr && outR != nullptr)
     {
         double beatCursor = blockStartBeat;
-        for (std::size_t i = 0; i < numSamples; ++i)
+        for (std::size_t i = startSample; i < numSamples; ++i)
         {
             const int wholeBeat = static_cast<int>(std::floor(beatCursor));
             if (wholeBeat != lastMetronomeBeat_)
@@ -192,7 +276,20 @@ void PatternSequencer::process(std::size_t numSamples, float* outL, float* outR,
         lastMetronomeBeat_ = -1;
     }
 
-    currentBeat_ = wrapped ? std::fmod(blockEndBeat, loopLen) : blockEndBeat;
+    if (wrapped)
+    {
+        if (songMode_ && !songChain_.empty())
+        {
+            songStepIndex_ = (songStepIndex_ + 1) % songChain_.size();
+            activePattern_ = std::min(songChain_[songStepIndex_], kNumPatterns - 1);
+        }
+        const double newLen = patterns_[activePattern_].lengthBeats();
+        currentBeat_ = std::fmod(wrappedEndBeat, newLen);
+    }
+    else
+    {
+        currentBeat_ = blockEndBeat;
+    }
 }
 
 } // namespace rokaj::dsp

@@ -30,6 +30,8 @@ target_sources(Rokaj
         src/ui/ChromaticKeyboardComponent.cpp
         src/ui/SequencerViewComponent.h
         src/ui/SequencerViewComponent.cpp
+        src/ui/MixerViewComponent.h
+        src/ui/MixerViewComponent.cpp
         src/ui/PerformViewComponent.h
         src/ui/PerformViewComponent.cpp
 )

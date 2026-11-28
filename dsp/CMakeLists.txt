@@ -1,11 +1,15 @@
 add_library(rokaj_dsp STATIC
     src/SamplerEngine.cpp
+    src/SampleSlicer.cpp
+    src/MixerBus.cpp
     src/PatternSequencer.cpp
     src/PerformFx.cpp
     src/RokajEngine.cpp
     include/rokaj/dsp/Types.h
     include/rokaj/dsp/SpscQueue.h
     include/rokaj/dsp/SmoothedValue.h
+    include/rokaj/dsp/SampleSlicer.h
+    include/rokaj/dsp/MixerBus.h
     include/rokaj/dsp/SamplerEngine.h
     include/rokaj/dsp/PatternSequencer.h
     include/rokaj/dsp/PerformFx.h

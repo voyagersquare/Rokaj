@@ -1,85 +1,52 @@
 # Rokaj Sampler
 
-Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala Sampler**, izrađen u **C++20 / JUCE 8 / CMake** s potpuno odvojenim DSP engineom (`rokaj::dsp`), Catch2 unit testovima i automatskim GitHub Actions Windows x64 buildom.
+Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala Sampler (+ Samurai)**, izrađen u **C++20 / JUCE 8 / CMake** s potpuno odvojenim DSP engineom (`rokaj::dsp`), Catch2 unit testovima i automatskim GitHub Actions Windows x64 buildom.
 
 ## Funkcionalnosti
 
 - **4 banke × 16 padova (64 pada — Banke A, B, C, D)**
-  - Drag-and-drop učitavanje `WAV`, `MP3`, `FLAC`, `AIFF`, `OGG` i Windows Media datoteka direktno na padove (podržava i ubacivanje više datoteka odjednom).
-  - Okidanje mišem (osjetljivo na poziciju/velocity), tipkovnicom (`1–4`, `Q–R`, `A–F`, `Z–V`) i **MIDI** kontrolerom (MPC note `36–51` za aktivnu banku, ili kromatski mod).
-  - Ugrađeni **Demo Kit** (Kick 808, Snare, Closed/Open Hat, Clap, Rimshot, Sub Bass, Lo-Fi Chord + demo pattern) za trenutni rad po pokretanju.
-- **SAMPLE — Uređivač sampla & snimanje**
-  - Interaktivni waveform prikaz s povlačenjem **Start / End** trim ručica i playhead kursorom uživo.
-  - Kontrole po padu: `Volume (dB)`, `Pitch (±24 st)`, `Pan`, `Attack`, `Release`, `1-Shot / Hold`, `Loop`, `Reverse`, `Choke Group (Off, 1–4)`, `Crop`, `Normalize`, `Clear`.
-  - **Snimanje zvuka uživo** s mikrofona / audio ulaza direktno na odabrani pad + **Resample** (snimanje master izlaza uključujući sekvencer i Perform FX direktno na pad).
-  - **Kromatski mod (`KEYS`)**: 2-oktavna klavijatura (`-12` do `+12` polutonova) za melodično sviranje odabranog sampla.
-- **SEQUENCE — Pattern Loop Sekvencer**
-  - **8 pattern slotova (`P1`–`P8`)** duljine `1`, `2`, `4` ili `8` taktova.
-  - Interaktivna step mreža (16 koraka po taktu s prebacivanjem taktova i playhead linijom), **live overdub snimanje** (`REC SEQ`), **BPM** (`40–240`), **metronom**, **kvantizacija** (`Off, 1/4, 1/8, 1/16, 1/32`), **swing** (`0–50%`), `Clear`, `Copy -> Next` i **Bounce to Pad**.
-- **PERFORM — Efekti za sviranje uživo**
-  - 5 vertikalnih performance fadera s **`HOLD`** (vraća se na neutralno pri puštanju) i **`LATCH`** modom:
-    1. **DJ Filter** (bipolarni Low-Pass ↔ High-Pass + rezonanca)
-    2. **Stutter / Beat Repeat** (sinkronizirano na BPM: `1/4`, `1/8`, `1/16`, `1/32`)
-    3. **Lo-Fi Crush** (bitcrush + smanjenje sample ratea + toplina)
-    4. **Reverb** (stereo prostor)
-    5. **Tape Stop** (vinyl brake usporavanje do zaustavljanja)
-  - Brzo prebacivanje patterna (`P1`–`P8`) i **Resample Live** direktno iz Perform pogleda.
+  - Drag-and-drop učitavanje `WAV`, `MP3`, `FLAC`, `AIFF`, `OGG` i Windows Media datoteka (podržava ubacivanje više datoteka odjednom).
+  - **Drag-to-Swap** zamjena padova (`SWAP` mod ili `Shift + povlačenje`) i **prilagođene boje padova** (10 paleta putem desnog klika ili gumba za boju u editoru).
+  - Okidanje mišem (velocity-osjetljivo), tipkovnicom (`1–4`, `Q–R`, `A–F`, `Z–V`) i **MIDI** kontrolerom.
+  - Ugrađeni **Demo Kit** (Kick 808, Snare, Closed/Open Hat, Clap, Rimshot, Sub Bass, Lo-Fi Chord + dva demo patterna i Song Chain).
+- **SAMPLE — Waveform Editor, Auto-Chop, Time-Stretch & Snimanje**
+  - Interaktivni waveform s **zoomom** (`- / Fit / +` i kotačić miša), horizontalnim pomicanjem (`Shift/desni klik + povlačenje`), povlačenjem **S / E** trim ručica i playheadom uživo.
+  - **Auto-Chop / Slicing**: automatska detekcija tranzijenata s podešavanjem osjetljivosti (`Auto-Chop`) ili jednaka podjela na `2 / 4 / 8 / 16` dijelova (`Slice...`), prikaz linija rezova na waveformu i raspoređivanje na padove (`To Pads`) s automatskom choke grupom.
+  - **Time-Stretch / BPM Sync**: WSOLA pitch-neovisni time-stretch (`STRETCH` + `1 / 2 / 4 / 8 / 16 Beats`) za usklađivanje tempa loopa bez promjene visine tona.
+  - Snimanje s **mikrofona / audio ulaza** direktno na pad + **Resample** master izlaza, te **2-oktavni kromatski mod (`KEYS`)**.
+- **SEQUENCE — Napredni Pattern & Song Sekvencer**
+  - **8 pattern slotova (`P1`–`P8`)** duljine `1–8` taktova, BPM (`40–240`), kvantizacija (`Off, 1/4–1/32`), swing (`0–50%`), metronom i **Bounce to Pad**.
+  - **Uređivanje velocityja po koraku**: povucite vertikalno po aktivnom koraku u mreži za dinamiku (`10%–100%`).
+  - **Undo / Redo** (`Undo` / `Redo` gumbi ili `Ctrl+Z` / `Ctrl+Y`).
+  - **Automatski 4-beat Count-In** (`COUNT-IN`) prije live snimanja s prikazom odbrojavanja.
+  - **Song Mode** (lančano puštanje patterna npr. `P1 → P1 → P2`) s vizualnom trakom i offline exportom cijele pjesme u WAV.
+- **MIXER — Per-Pad FX & Send Busovi**
+  - 64 kanala (po 8 preglednih kanala po stranici: `Pads 1–8` / `Pads 9–16` za svaku banku `A–D`): **3-band EQ** (`Low / Mid / High`), **1-knob Kompresor**, **Delay Send**, **Reverb Send**, **Pan**, **Volume fader**, **Mute (`M`)** i **Solo (`S`)**.
+  - Master **Ping-Pong Delay Bus** (BPM sync `1/4, 1/8D, 1/8, 1/16`, Feedback, Return) i **Stereo Reverb Bus** (Decay, Return).
+- **PERFORM — Live Performance FX**
+  - 5 vertikalnih fadera s **`HOLD`** / **`LATCH`** načinom: **DJ Filter** (LPF ↔ HPF + Res), **Stutter / Beat Repeat**, **Lo-Fi Crush**, **Reverb** i **Tape Stop** (Vinyl Brake) + **Resample Live**.
 - **Projekti i Export**
-  - Spremanje i učitavanje samostalnih `.rokaj` projekata (ZIP arhiva s `project.json` + ugrađenim 24-bit WAV samplovima).
-  - Export aktivnog pattern loopa ili odabranog (trimanog) pada u **24-bit WAV**.
+  - Samostalni `.rokaj` projekti (ZIP s `project.json` v2 + ugrađenim 24-bit WAV samplovima).
+  - 24-bit WAV export aktivnog patterna, cijelog **Song Chaina** ili odabranog pada.
 
 ## Prečaci na tipkovnici
 
 - `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V` — okidanje 16 padova aktivne banke
 - `Space` — Play / Stop sekvencera
-- `F1` / `F2` / `F3` — prebacivanje tabova `SAMPLE` / `SEQUENCE` / `PERFORM`
-
-## Struktura projekta
-
-```text
-Rokaj/
-├── CMakeLists.txt
-├── CMakePresets.json
-├── dsp/                                 # Odvojena čista C++20 DSP biblioteka (rokaj::dsp, bez JUCE-a)
-│   └── include/rokaj/dsp/
-│       ├── Types.h                      # 64-pad tipovi, SampleBuffer, PadSettings
-│       ├── SpscQueue.h                  # Lock-free SPSC red za audio thread
-│       ├── SmoothedValue.h              # Real-time safe smoothing
-│       ├── SamplerEngine.h              # 32-glasovni polifoni sampler (pitch, reverse, loop, choke)
-│       ├── PatternSequencer.h           # 8-pattern loop sekvencer, swing, quantize, metronom
-│       ├── PerformFx.h                  # DJ Filter, Stutter, Lo-Fi Crush, Reverb, Tape Stop
-│       └── RokajEngine.h                # Glavni DSP koordinator + lock-free snimanje/resample
-├── plugin/                              # JUCE 8 Windows 11 Standalone (.exe) + VST3 aplikacija
-│   └── src/
-│       ├── AudioFileIO.h/.cpp           # WAV/MP3/FLAC/OGG loader, WAV export, .rokaj save/load, Demo Kit
-│       ├── PluginProcessor.h/.cpp       # Audio/MIDI bridge, lock-free swap, recording
-│       ├── PluginEditor.h/.cpp          # Glavno 3-tab sučelje, transport, prečaci
-│       └── ui/                          # LookAndFeel, PadGrid, WaveformEditor, ChromaticKeyboard, Sequencer, Perform
-├── tests/                               # Catch2 v3 unit testovi (CTest)
-└── .github/workflows/windows-build.yml  # Automatski Windows x64 Release build i ZIP artefakti
-```
+- `Ctrl+Z` / `Ctrl+Y` — Undo / Redo izmjena sekvencera
+- `F1` / `F2` / `F3` / `F4` — prebacivanje tabova `SAMPLE` / `SEQUENCE` / `MIXER` / `PERFORM`
+- `Shift + povlačenje pada` — brza zamjena dva pada (Swap)
 
 ## Build & testiranje
 
-### Windows 11 x64 (Standalone + VST3 + testovi)
-
 ```powershell
+# Windows 11 x64 (Standalone + VST3 + testovi)
 cmake --preset windows-x64
 cmake --build --preset windows-x64-release --parallel
 ctest --preset windows-x64-release
-```
 
-### Brzi headless DSP testovi (Windows / Linux / macOS)
-
-```bash
+# Brzi headless DSP testovi (Windows / Linux / macOS)
 cmake --preset dsp-tests
 cmake --build --preset dsp-tests --parallel
 ctest --preset dsp-tests
 ```
-
-### Preuzimanje gotovog Windows 11 `.exe` i `.vst3` iz GitHub Actions
-
-Svaki push na `main` automatski gradi Windows x64 Release verziju i generira ZIP artefakte u kartici **Actions**:
-- `Rokaj-Windows-x64` (`Standalone/Rokaj.exe` + `VST3/Rokaj.vst3`)
-- `Rokaj-Windows-x64-Standalone` (`Rokaj.exe`)
-- `Rokaj-Windows-x64-VST3` (`Rokaj.vst3`)

@@ -20,7 +20,7 @@ const juce::String RokajAudioProcessor::getName() const { return JucePlugin_Name
 bool RokajAudioProcessor::acceptsMidi() const { return true; }
 bool RokajAudioProcessor::producesMidi() const { return false; }
 bool RokajAudioProcessor::isMidiEffect() const { return false; }
-double RokajAudioProcessor::getTailLengthSeconds() const { return 1.5; }
+double RokajAudioProcessor::getTailLengthSeconds() const { return 2.0; }
 
 int RokajAudioProcessor::getNumPrograms() { return 1; }
 int RokajAudioProcessor::getCurrentProgram() { return 0; }
@@ -45,13 +45,20 @@ void RokajAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
         engine_.setPatternImmediate(p, uiPatterns_[p]);
 
+    engine_.sampler().setBpm(uiBpm_);
     engine_.sequencer().setBpm(uiBpm_);
     engine_.sequencer().setSwing(uiSwing_);
     engine_.sequencer().setQuantizeDivision(uiQuantize_);
     engine_.sequencer().setMetronomeEnabled(uiMetronome_);
+    engine_.sequencer().setCountInEnabled(uiCountIn_);
+    engine_.sequencer().setSongChain(uiSongChain_);
+    engine_.sequencer().setSongModeEnabled(uiSongMode_);
     engine_.sequencer().setActivePatternIndex(uiActivePattern_);
+
     uiFxParams_.bpm = uiBpm_;
     engine_.performFx().setParameters(uiFxParams_);
+    uiSendBusParams_.bpm = uiBpm_;
+    engine_.mixerBus().setSendBusParams(uiSendBusParams_);
 }
 
 void RokajAudioProcessor::releaseResources()
@@ -95,6 +102,12 @@ void RokajAudioProcessor::flushPendingSwapsOnAudioThread() noexcept
         }
     }
 
+    if (pendingSongChainSwap_)
+    {
+        engine_.setSongChainImmediate(pendingSongChain_);
+        pendingSongChainSwap_ = false;
+    }
+
     stagingLock_.exit();
 }
 
@@ -119,7 +132,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             {
                 const int semi = std::clamp(note - 60, -24, 24);
                 engine_.sampler().triggerPad(selPad, vel, semi, true);
-                if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording())
+                if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording() && !engine_.sequencer().isCountingIn())
                 {
                     (void) midiRecordQueue_.push(RecordedMidiHit {
                         .padIndex = selPad,
@@ -137,7 +150,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
                 if (padIndex < rokaj::dsp::kTotalPads)
                 {
                     engine_.sampler().triggerPad(padIndex, vel, 0, false);
-                    if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording())
+                    if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording() && !engine_.sequencer().isCountingIn())
                     {
                         (void) midiRecordQueue_.push(RecordedMidiHit {
                             .padIndex = padIndex,
@@ -176,7 +189,6 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     if (numSamples <= 0 || buffer.getNumChannels() == 0)
         return;
 
-    // Copy input before overwriting buffer with sampler output
     const int numIn = getTotalNumInputChannels();
     std::array<float, 2048> stackInL {};
     std::array<float, 2048> stackInR {};
@@ -204,7 +216,6 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     if (buffer.getNumChannels() == 1 && numSamples > static_cast<int>(monoScratchR.size()))
     {
-        // Safety fallback for unusually large mono buffers
         buffer.clear();
         return;
     }
@@ -239,6 +250,8 @@ void RokajAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
     obj->setProperty("masterGainDb", static_cast<double>(uiMasterGainDb_));
     obj->setProperty("activeBank", static_cast<int>(getActiveBank()));
     obj->setProperty("activePattern", static_cast<int>(uiActivePattern_));
+    obj->setProperty("countIn", uiCountIn_);
+    obj->setProperty("songMode", uiSongMode_);
     const juce::String json = juce::JSON::toString(juce::var(obj.release()));
     destData.replaceAll(json.toRawUTF8(), json.getNumBytesAsUTF8());
 }
@@ -252,18 +265,14 @@ void RokajAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
     const juce::var parsed = juce::JSON::parse(text);
     if (auto* obj = parsed.getDynamicObject())
     {
-        if (obj->hasProperty("bpm"))
-            setBpm(static_cast<double>(obj->getProperty("bpm")));
-        if (obj->hasProperty("swing"))
-            setSwing(static_cast<float>(static_cast<double>(obj->getProperty("swing"))));
-        if (obj->hasProperty("quantize"))
-            setQuantizeDivision(static_cast<int>(obj->getProperty("quantize")));
-        if (obj->hasProperty("masterGainDb"))
-            setMasterGainDb(static_cast<float>(static_cast<double>(obj->getProperty("masterGainDb"))));
-        if (obj->hasProperty("activeBank"))
-            setActiveBank(static_cast<std::size_t>(std::max(0, static_cast<int>(obj->getProperty("activeBank")))));
-        if (obj->hasProperty("activePattern"))
-            setActivePattern(static_cast<std::size_t>(std::max(0, static_cast<int>(obj->getProperty("activePattern")))));
+        if (obj->hasProperty("bpm")) setBpm(static_cast<double>(obj->getProperty("bpm")));
+        if (obj->hasProperty("swing")) setSwing(static_cast<float>(static_cast<double>(obj->getProperty("swing"))));
+        if (obj->hasProperty("quantize")) setQuantizeDivision(static_cast<int>(obj->getProperty("quantize")));
+        if (obj->hasProperty("masterGainDb")) setMasterGainDb(static_cast<float>(static_cast<double>(obj->getProperty("masterGainDb"))));
+        if (obj->hasProperty("activeBank")) setActiveBank(static_cast<std::size_t>(std::max(0, static_cast<int>(obj->getProperty("activeBank")))));
+        if (obj->hasProperty("activePattern")) setActivePattern(static_cast<std::size_t>(std::max(0, static_cast<int>(obj->getProperty("activePattern")))));
+        if (obj->hasProperty("countIn")) setCountInEnabled(static_cast<bool>(obj->getProperty("countIn")));
+        if (obj->hasProperty("songMode")) setSongModeEnabled(static_cast<bool>(obj->getProperty("songMode")));
     }
 }
 
@@ -287,6 +296,13 @@ void RokajAudioProcessor::syncPatternToEngine(std::size_t patternIndex)
     pendingPatterns_[patternIndex].pending = true;
 }
 
+void RokajAudioProcessor::syncSongChainToEngine()
+{
+    const juce::SpinLock::ScopedLockType lock(stagingLock_);
+    pendingSongChain_ = uiSongChain_;
+    pendingSongChainSwap_ = true;
+}
+
 void RokajAudioProcessor::collectRetiredSamples()
 {
     std::vector<rokaj::dsp::SampleBufferPtr> toDestroy;
@@ -296,11 +312,13 @@ void RokajAudioProcessor::collectRetiredSamples()
             toDestroy.swap(retiredSamples_);
     }
 
-    // Drain any MIDI hits recorded during sequencer overdub
     RecordedMidiHit hit {};
     bool patternDirty = false;
     while (midiRecordQueue_.pop(hit))
     {
+        if (!patternDirty)
+            pushSequencerUndoState();
+
         auto& pat = uiPatterns_[uiActivePattern_];
         const double beat = rokaj::dsp::PatternSequencer::quantizeBeat(hit.beatPosition, uiQuantize_, pat.lengthBeats());
         pat.events.push_back(rokaj::dsp::SeqEvent {
@@ -328,9 +346,11 @@ void RokajAudioProcessor::triggerPadFromUi(std::size_t padIndex, float velocity,
         .boolValue = forceGate
     });
 
-    if (engine_.isSequencerPlaying() && uiSeqRecording_)
+    if (engine_.isSequencerPlaying() && uiSeqRecording_ && !engine_.isCountingIn())
     {
-        auto& pat = uiPatterns_[uiActivePattern_];
+        pushSequencerUndoState();
+        const std::size_t targetPat = uiSongMode_ ? engine_.getActivePatternTelemetry() : uiActivePattern_;
+        auto& pat = uiPatterns_[std::min(targetPat, rokaj::dsp::kNumPatterns - 1)];
         const double beat = rokaj::dsp::PatternSequencer::quantizeBeat(
             engine_.getCurrentBeat(),
             uiQuantize_,
@@ -358,7 +378,7 @@ void RokajAudioProcessor::triggerPadFromUi(std::size_t padIndex, float velocity,
                 .semitoneOffset = semitoneOffset
             });
         }
-        syncPatternToEngine(uiActivePattern_);
+        syncPatternToEngine(std::min(targetPat, rokaj::dsp::kNumPatterns - 1));
     }
 }
 
@@ -477,6 +497,59 @@ void RokajAudioProcessor::duplicatePad(std::size_t srcPad, std::size_t dstPad)
     syncSampleToEngine(dstPad);
 }
 
+void RokajAudioProcessor::swapPads(std::size_t padA, std::size_t padB)
+{
+    if (padA >= rokaj::dsp::kTotalPads || padB >= rokaj::dsp::kTotalPads || padA == padB)
+        return;
+
+    std::swap(uiPadSamples_[padA], uiPadSamples_[padB]);
+    std::swap(uiPadSettings_[padA], uiPadSettings_[padB]);
+
+    updatePadSettings(padA, uiPadSettings_[padA]);
+    updatePadSettings(padB, uiPadSettings_[padB]);
+    syncSampleToEngine(padA);
+    syncSampleToEngine(padB);
+}
+
+void RokajAudioProcessor::applySlicesToPads(
+    std::size_t sourcePad,
+    const std::vector<rokaj::dsp::SliceRange>& slices,
+    bool assignChokeGroup)
+{
+    if (sourcePad >= rokaj::dsp::kTotalPads || slices.empty())
+        return;
+
+    const auto srcSample = uiPadSamples_[sourcePad];
+    if (!srcSample || srcSample->empty())
+        return;
+
+    const auto baseSettings = uiPadSettings_[sourcePad];
+    const std::size_t bankStart = (sourcePad / rokaj::dsp::kPadsPerBank) * rokaj::dsp::kPadsPerBank;
+    const std::size_t bankEnd = std::min(rokaj::dsp::kTotalPads, bankStart + rokaj::dsp::kPadsPerBank);
+
+    for (std::size_t i = 0; i < slices.size(); ++i)
+    {
+        const std::size_t dst = sourcePad + i;
+        if (dst >= bankEnd)
+            break;
+
+        auto sliceBuf = std::make_shared<rokaj::dsp::SampleBuffer>(*srcSample);
+        sliceBuf->name = srcSample->name + " [" + std::to_string(i + 1) + "]";
+
+        auto s = baseSettings;
+        s.startNormalized = slices[i].startNormalized;
+        s.endNormalized = slices[i].endNormalized;
+        s.stretchEnabled = false;
+        if (assignChokeGroup)
+            s.chokeGroup = 2;
+        s.colourArgb = rokaj::dsp::kDefaultPadPalette[dst % rokaj::dsp::kDefaultPadPalette.size()];
+
+        uiPadSamples_[dst] = std::move(sliceBuf);
+        updatePadSettings(dst, s);
+        syncSampleToEngine(dst);
+    }
+}
+
 void RokajAudioProcessor::updatePadSettings(std::size_t padIndex, const rokaj::dsp::PadSettings& settings)
 {
     if (padIndex >= rokaj::dsp::kTotalPads)
@@ -505,6 +578,19 @@ rokaj::dsp::SampleBufferPtr RokajAudioProcessor::getPadSampleCopy(std::size_t pa
     if (padIndex >= rokaj::dsp::kTotalPads)
         return nullptr;
     return uiPadSamples_[padIndex];
+}
+
+void RokajAudioProcessor::clearAllMutesAndSolos()
+{
+    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+    {
+        if (uiPadSettings_[i].mute || uiPadSettings_[i].solo)
+        {
+            uiPadSettings_[i].mute = false;
+            uiPadSettings_[i].solo = false;
+            updatePadSettings(i, uiPadSettings_[i]);
+        }
+    }
 }
 
 void RokajAudioProcessor::setActiveBank(std::size_t bank)
@@ -539,7 +625,6 @@ void RokajAudioProcessor::pollRecordingBuffer()
     if (recordingTargetPad_.load(std::memory_order_relaxed) < 0)
         return;
 
-    // Limit max recording length to 120 seconds
     const auto maxFrames = static_cast<std::size_t>(currentSampleRate_ * 120.0);
     if (recordAccumL_.size() < maxFrames)
         (void) engine_.drainRecordedFrames(recordAccumL_, recordAccumR_);
@@ -579,6 +664,40 @@ double RokajAudioProcessor::getRecordedSeconds() const noexcept
     return static_cast<double>(recordAccumL_.size()) / currentSampleRate_;
 }
 
+void RokajAudioProcessor::pushSequencerUndoState()
+{
+    undoStack_.push_back(uiPatterns_);
+    if (undoStack_.size() > kMaxUndoDepth)
+        undoStack_.erase(undoStack_.begin());
+    redoStack_.clear();
+}
+
+void RokajAudioProcessor::undoPatternEdit()
+{
+    if (undoStack_.empty())
+        return;
+
+    redoStack_.push_back(uiPatterns_);
+    uiPatterns_ = std::move(undoStack_.back());
+    undoStack_.pop_back();
+
+    for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
+        syncPatternToEngine(p);
+}
+
+void RokajAudioProcessor::redoPatternEdit()
+{
+    if (redoStack_.empty())
+        return;
+
+    undoStack_.push_back(uiPatterns_);
+    uiPatterns_ = std::move(redoStack_.back());
+    redoStack_.pop_back();
+
+    for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
+        syncPatternToEngine(p);
+}
+
 void RokajAudioProcessor::setSequencerPlaying(bool playing)
 {
     (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
@@ -600,6 +719,7 @@ void RokajAudioProcessor::setBpm(double bpm)
 {
     uiBpm_ = std::clamp(bpm, 40.0, 240.0);
     uiFxParams_.bpm = uiBpm_;
+    uiSendBusParams_.bpm = uiBpm_;
     (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
         .type = rokaj::dsp::EngineCommand::Type::SetBpm,
         .doubleValue = uiBpm_
@@ -633,6 +753,46 @@ void RokajAudioProcessor::setMetronomeEnabled(bool enabled)
     });
 }
 
+void RokajAudioProcessor::setCountInEnabled(bool enabled)
+{
+    uiCountIn_ = enabled;
+    (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
+        .type = rokaj::dsp::EngineCommand::Type::SetCountIn,
+        .boolValue = enabled
+    });
+}
+
+void RokajAudioProcessor::setSongModeEnabled(bool enabled)
+{
+    uiSongMode_ = enabled;
+    (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
+        .type = rokaj::dsp::EngineCommand::Type::SetSongMode,
+        .boolValue = enabled
+    });
+}
+
+void RokajAudioProcessor::addPatternToSongChain(std::size_t patternIndex)
+{
+    if (patternIndex >= rokaj::dsp::kNumPatterns || uiSongChain_.size() >= rokaj::dsp::kMaxSongSteps)
+        return;
+    uiSongChain_.push_back(patternIndex);
+    syncSongChainToEngine();
+}
+
+void RokajAudioProcessor::removeSongChainStep(std::size_t stepIndex)
+{
+    if (stepIndex >= uiSongChain_.size())
+        return;
+    uiSongChain_.erase(uiSongChain_.begin() + static_cast<std::ptrdiff_t>(stepIndex));
+    syncSongChainToEngine();
+}
+
+void RokajAudioProcessor::clearSongChain()
+{
+    uiSongChain_.clear();
+    syncSongChainToEngine();
+}
+
 void RokajAudioProcessor::setActivePattern(std::size_t patternIndex)
 {
     if (patternIndex >= rokaj::dsp::kNumPatterns)
@@ -648,6 +808,7 @@ void RokajAudioProcessor::setPatternLengthBars(std::size_t patternIndex, int bar
 {
     if (patternIndex >= rokaj::dsp::kNumPatterns)
         return;
+    pushSequencerUndoState();
     uiPatterns_[patternIndex].lengthBars = std::clamp(bars, 1, 8);
     (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
         .type = rokaj::dsp::EngineCommand::Type::SetPatternLength,
@@ -661,6 +822,7 @@ void RokajAudioProcessor::togglePatternStep(std::size_t patternIndex, double bea
     if (patternIndex >= rokaj::dsp::kNumPatterns || padIndex >= rokaj::dsp::kTotalPads)
         return;
 
+    pushSequencerUndoState();
     auto& pat = uiPatterns_[patternIndex];
     const double loopLen = pat.lengthBeats();
     double pos = std::fmod(beatPos, loopLen);
@@ -680,10 +842,46 @@ void RokajAudioProcessor::togglePatternStep(std::size_t patternIndex, double bea
     syncPatternToEngine(patternIndex);
 }
 
+void RokajAudioProcessor::setPatternStepVelocity(
+    std::size_t patternIndex,
+    double beatPos,
+    std::size_t padIndex,
+    float velocity,
+    bool recordUndo)
+{
+    if (patternIndex >= rokaj::dsp::kNumPatterns || padIndex >= rokaj::dsp::kTotalPads)
+        return;
+
+    if (recordUndo)
+        pushSequencerUndoState();
+
+    auto& pat = uiPatterns_[patternIndex];
+    const double loopLen = pat.lengthBeats();
+    double pos = std::fmod(beatPos, loopLen);
+    if (pos < 0.0)
+        pos += loopLen;
+
+    constexpr double kEps = 1e-3;
+    const float clampedVel = std::clamp(velocity, 0.1f, 1.0f);
+    for (auto& ev : pat.events)
+    {
+        if (ev.padIndex == padIndex && std::abs(ev.beatPosition - pos) < kEps)
+        {
+            ev.velocity = clampedVel;
+            syncPatternToEngine(patternIndex);
+            return;
+        }
+    }
+
+    pat.events.push_back(rokaj::dsp::SeqEvent { .beatPosition = pos, .padIndex = padIndex, .velocity = clampedVel, .semitoneOffset = 0 });
+    syncPatternToEngine(patternIndex);
+}
+
 void RokajAudioProcessor::clearPattern(std::size_t patternIndex)
 {
     if (patternIndex >= rokaj::dsp::kNumPatterns)
         return;
+    pushSequencerUndoState();
     uiPatterns_[patternIndex].events.clear();
     syncPatternToEngine(patternIndex);
 }
@@ -692,6 +890,7 @@ void RokajAudioProcessor::copyPattern(std::size_t srcIndex, std::size_t dstIndex
 {
     if (srcIndex >= rokaj::dsp::kNumPatterns || dstIndex >= rokaj::dsp::kNumPatterns || srcIndex == dstIndex)
         return;
+    pushSequencerUndoState();
     uiPatterns_[dstIndex] = uiPatterns_[srcIndex];
     syncPatternToEngine(dstIndex);
 }
@@ -701,7 +900,6 @@ void RokajAudioProcessor::bounceActivePatternToPad(std::size_t targetPad)
     if (targetPad >= rokaj::dsp::kTotalPads)
         return;
 
-    // Render offline using UI-side snapshot so it's 100% thread-safe
     rokaj::dsp::RokajEngine offline;
     offline.prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
     for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
@@ -713,6 +911,7 @@ void RokajAudioProcessor::bounceActivePatternToPad(std::size_t targetPad)
     offline.sequencer().setBpm(uiBpm_);
     offline.sequencer().setSwing(uiSwing_);
     offline.performFx().setParameters(uiFxParams_);
+    offline.mixerBus().setSendBusParams(uiSendBusParams_);
 
     auto rendered = std::make_shared<rokaj::dsp::SampleBuffer>(offline.renderPatternOffline(uiActivePattern_, currentSampleRate_));
     rendered->name = "Bounce P" + std::to_string(uiActivePattern_ + 1);
@@ -736,6 +935,17 @@ void RokajAudioProcessor::setPerformFx(const rokaj::dsp::PerformFxParams& params
     (void) engine_.enqueueCommand(cmd);
 }
 
+void RokajAudioProcessor::setSendBusParams(const rokaj::dsp::SendBusParams& params)
+{
+    uiSendBusParams_ = params;
+    uiSendBusParams_.bpm = uiBpm_;
+    uiSendBusParams_.sanitize();
+    rokaj::dsp::EngineCommand cmd {};
+    cmd.type = rokaj::dsp::EngineCommand::Type::SetSendBusParams;
+    cmd.sendBusParams = uiSendBusParams_;
+    (void) engine_.enqueueCommand(cmd);
+}
+
 void RokajAudioProcessor::setMasterGainDb(float gainDb)
 {
     uiMasterGainDb_ = std::clamp(gainDb, -36.0f, 6.0f);
@@ -754,10 +964,14 @@ bool RokajAudioProcessor::saveProject(const juce::File& file) const
     snap.masterGainDb = uiMasterGainDb_;
     snap.activeBank = getActiveBank();
     snap.activePattern = uiActivePattern_;
+    snap.countInEnabled = uiCountIn_;
+    snap.songMode = uiSongMode_;
+    snap.songChain = uiSongChain_;
     snap.padSamples = uiPadSamples_;
     snap.padSettings = uiPadSettings_;
     snap.patterns = uiPatterns_;
     snap.fxParams = uiFxParams_;
+    snap.sendBusParams = uiSendBusParams_;
     return rokaj::io::AudioFileIO::saveProjectFile(file, snap);
 }
 
@@ -769,10 +983,13 @@ bool RokajAudioProcessor::loadProject(const juce::File& file)
 
     stopAllVoices();
     setSequencerPlaying(false);
+    undoStack_.clear();
+    redoStack_.clear();
 
     uiPadSamples_ = std::move(snap.padSamples);
     uiPadSettings_ = snap.padSettings;
     uiPatterns_ = std::move(snap.patterns);
+    uiSongChain_ = std::move(snap.songChain);
 
     for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
     {
@@ -781,11 +998,15 @@ bool RokajAudioProcessor::loadProject(const juce::File& file)
     }
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
         syncPatternToEngine(p);
+    syncSongChainToEngine();
 
     setBpm(snap.bpm);
     setSwing(snap.swing);
     setQuantizeDivision(snap.quantizeDivision);
     setMasterGainDb(snap.masterGainDb);
+    setSendBusParams(snap.sendBusParams);
+    setCountInEnabled(snap.countInEnabled);
+    setSongModeEnabled(snap.songMode);
     setActiveBank(snap.activeBank);
     setActivePattern(snap.activePattern);
     return true;
@@ -804,8 +1025,30 @@ bool RokajAudioProcessor::exportActivePatternWav(const juce::File& file) const
     offline.sequencer().setBpm(uiBpm_);
     offline.sequencer().setSwing(uiSwing_);
     offline.performFx().setParameters(uiFxParams_);
+    offline.mixerBus().setSendBusParams(uiSendBusParams_);
 
     const auto rendered = offline.renderPatternOffline(uiActivePattern_, currentSampleRate_);
+    return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
+}
+
+bool RokajAudioProcessor::exportSongWav(const juce::File& file) const
+{
+    const auto chain = uiSongChain_.empty() ? std::vector<std::size_t> { uiActivePattern_ } : uiSongChain_;
+    rokaj::dsp::RokajEngine offline;
+    offline.prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
+    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+    {
+        offline.setPadSample(i, uiPadSamples_[i]);
+        offline.setPadSettingsImmediate(i, uiPadSettings_[i]);
+    }
+    for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
+        offline.setPatternImmediate(p, uiPatterns_[p]);
+    offline.sequencer().setBpm(uiBpm_);
+    offline.sequencer().setSwing(uiSwing_);
+    offline.performFx().setParameters(uiFxParams_);
+    offline.mixerBus().setSendBusParams(uiSendBusParams_);
+
+    const auto rendered = offline.renderSongOffline(chain, currentSampleRate_);
     return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
 }
 
@@ -852,31 +1095,48 @@ void RokajAudioProcessor::loadDemoKit()
         uiPadSettings_[i].startNormalized = 0.0f;
         uiPadSettings_[i].endNormalized = 1.0f;
         uiPadSettings_[i].oneShot = true;
-        uiPadSettings_[i].chokeGroup = (i == 2 || i == 3) ? 1 : 0; // Closed/Open hat share choke group 1!
+        uiPadSettings_[i].chokeGroup = (i == 2 || i == 3) ? 1 : 0;
+        uiPadSettings_[i].reverbSend = (i == 1 || i == 4 || i == 7) ? 0.25f : 0.0f;
+        uiPadSettings_[i].delaySend = (i == 7) ? 0.28f : 0.0f;
         updatePadSettings(i, uiPadSettings_[i]);
         syncSampleToEngine(i);
     }
 
-    // Seed Pattern 1 with a catchy 1-bar boom-bap groove so Play works right away
+    // Pattern 1: Groove A
     rokaj::dsp::Pattern demoPat {};
     demoPat.lengthBars = 1;
-    // Kick on 0.0, 1.5, 2.5
     demoPat.events.push_back({ 0.0, 0, 1.0f, 0 });
-    demoPat.events.push_back({ 1.5, 0, 0.9f, 0 });
+    demoPat.events.push_back({ 1.5, 0, 0.85f, 0 });
     demoPat.events.push_back({ 2.5, 0, 0.95f, 0 });
-    // Snare on 1.0, 3.0
     demoPat.events.push_back({ 1.0, 1, 0.95f, 0 });
     demoPat.events.push_back({ 3.0, 1, 0.95f, 0 });
-    // Hats on 8th notes, open hat on 3.5
     for (int step = 0; step < 7; ++step)
-        demoPat.events.push_back({ static_cast<double>(step) * 0.5, 2, (step % 2 == 0) ? 0.75f : 0.5f, 0 });
-    demoPat.events.push_back({ 3.5, 3, 0.7f, 0 });
-    // Chord stab on 0.0 and 2.75
+        demoPat.events.push_back({ static_cast<double>(step) * 0.5, 2, (step % 2 == 0) ? 0.78f : 0.45f, 0 });
+    demoPat.events.push_back({ 3.5, 3, 0.72f, 0 });
     demoPat.events.push_back({ 0.0, 7, 0.65f, 0 });
     demoPat.events.push_back({ 2.75, 7, 0.55f, 0 });
-
     uiPatterns_[0] = std::move(demoPat);
     syncPatternToEngine(0);
+
+    // Pattern 2: Variation B (for Song Mode P1 -> P1 -> P2)
+    rokaj::dsp::Pattern varPat {};
+    varPat.lengthBars = 1;
+    varPat.events.push_back({ 0.0, 0, 1.0f, 0 });
+    varPat.events.push_back({ 0.75, 0, 0.7f, 0 });
+    varPat.events.push_back({ 2.0, 0, 0.95f, 0 });
+    varPat.events.push_back({ 2.5, 0, 0.85f, 0 });
+    varPat.events.push_back({ 1.0, 1, 0.95f, 0 });
+    varPat.events.push_back({ 3.0, 4, 0.9f, 0 });
+    varPat.events.push_back({ 3.75, 5, 0.8f, 0 });
+    for (int step = 0; step < 8; ++step)
+        varPat.events.push_back({ static_cast<double>(step) * 0.5, 2, (step % 2 == 0) ? 0.8f : 0.5f, 0 });
+    varPat.events.push_back({ 0.0, 6, 0.85f, 0 });
+    varPat.events.push_back({ 2.0, 6, 0.8f, 0 });
+    uiPatterns_[1] = std::move(varPat);
+    syncPatternToEngine(1);
+
+    uiSongChain_ = { 0, 0, 1 };
+    syncSongChainToEngine();
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

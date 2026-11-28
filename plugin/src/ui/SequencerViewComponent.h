@@ -21,18 +21,29 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
 
 private:
     static constexpr int kStepsPerBar = 16;
 
-    [[nodiscard]] juce::Rectangle<int> getGridArea() const noexcept { return gridBounds_; }
+    [[nodiscard]] juce::Rectangle<float> getSongChipBounds(std::size_t idx) const noexcept;
 
     RokajAudioProcessor& processor_;
     int visibleBarPage_ = 0;
     juce::Rectangle<int> gridBounds_;
+    juce::Rectangle<int> songChainArea_;
+
+    // Vertical velocity drag state
+    bool draggingVelocity_ = false;
+    bool velocityUndoPushed_ = false;
+    std::size_t dragPadIdx_ = 0;
+    double dragBeatPos_ = 0.0;
+    float dragStartY_ = 0.0f;
+    float dragStartVelocity_ = 0.9f;
+    bool dragMovedEnough_ = false;
 
     std::array<juce::TextButton, rokaj::dsp::kNumPatterns> patternButtons_;
-    juce::Label barsLabel_;
     juce::ComboBox barsCombo_;
     juce::Label pageLabel_;
     juce::TextButton prevBarButton_ { "<" };
@@ -41,9 +52,17 @@ private:
     juce::Label swingLabel_;
     juce::Slider swingSlider_;
 
+    juce::TextButton undoButton_ { "Undo" };
+    juce::TextButton redoButton_ { "Redo" };
+    juce::TextButton countInButton_ { "COUNT-IN" };
     juce::TextButton clearPatternButton_ { "Clear" };
-    juce::TextButton copyNextButton_ { "Copy -> Next" };
-    juce::TextButton bounceButton_ { "Bounce to Pad" };
+    juce::TextButton copyNextButton_ { "Copy ->" };
+    juce::TextButton bounceButton_ { "Bounce" };
+
+    // Song Mode bar controls
+    juce::TextButton songModeButton_ { "SONG MODE" };
+    juce::TextButton addChainButton_ { "+ Add P" };
+    juce::TextButton clearChainButton_ { "Clear Chain" };
 };
 
 } // namespace rokaj::ui

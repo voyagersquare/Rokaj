@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "ui/ChromaticKeyboardComponent.h"
+#include "ui/MixerViewComponent.h"
 #include "ui/PadGridComponent.h"
 #include "ui/PerformViewComponent.h"
 #include "ui/RokajLookAndFeel.h"
@@ -30,6 +31,7 @@ private:
     {
         Sample,
         Sequence,
+        Mixer,
         Perform
     };
 
@@ -46,9 +48,10 @@ private:
     rokaj::ui::RokajLookAndFeel lookAndFeel_;
     TabMode activeTab_ = TabMode::Sample;
 
-    // Header / Mode tabs
+    // Header / 4 Mode tabs
     juce::TextButton sampleTabBtn_ { "SAMPLE" };
     juce::TextButton sequenceTabBtn_ { "SEQUENCE" };
+    juce::TextButton mixerTabBtn_ { "MIXER" };
     juce::TextButton performTabBtn_ { "PERFORM" };
 
     // Transport controls
@@ -65,8 +68,9 @@ private:
     juce::TextButton exportButton_ { "Export" };
     juce::TextButton demoKitButton_ { "Demo" };
 
-    // Sample view controls (Banks + Record + Chromatic toggle)
+    // Sample view controls (Banks + Swap + Record + Chromatic toggle)
     std::array<juce::TextButton, rokaj::dsp::kNumBanks> bankButtons_;
+    juce::TextButton swapModeButton_ { "SWAP" };
     juce::ComboBox recSourceCombo_;
     juce::TextButton recPadButton_ { "REC PAD" };
     juce::TextButton chromaticToggle_ { "KEYS" };
@@ -76,16 +80,15 @@ private:
     rokaj::ui::WaveformEditorComponent waveformEditor_;
     rokaj::ui::ChromaticKeyboardComponent chromaticKeyboard_;
     rokaj::ui::SequencerViewComponent sequencerView_;
+    rokaj::ui::MixerViewComponent mixerView_;
     rokaj::ui::PerformViewComponent performView_;
 
-    // Meter & status rectangles
     juce::Rectangle<int> masterMeterBounds_;
     juce::Rectangle<int> inputMeterBounds_;
     float meterL_ = 0.0f;
     float meterR_ = 0.0f;
     float meterIn_ = 0.0f;
 
-    // Keyboard held pad tracking (for Hold/Gate mode)
     std::array<bool, rokaj::dsp::kPadsPerBank> heldKeyPads_ {};
     std::unique_ptr<juce::FileChooser> fileChooser_;
 

@@ -13,6 +13,7 @@ void RokajEngine::prepare(const ProcessSpec& spec)
         spec_.sampleRate = 44100.0;
 
     sampler_.prepare(spec_);
+    mixerBus_.prepare(spec_);
     sequencer_.prepare(spec_.sampleRate);
     performFx_.prepare(spec_);
     masterGainSmooth_.reset(spec_.sampleRate, 0.015);
@@ -24,6 +25,7 @@ void RokajEngine::prepare(const ProcessSpec& spec)
 void RokajEngine::reset() noexcept
 {
     sampler_.reset();
+    mixerBus_.reset();
     sequencer_.reset();
     performFx_.reset();
     commandQueue_.clear();
@@ -66,6 +68,11 @@ void RokajEngine::setPatternImmediate(std::size_t patternIndex, const Pattern& p
 const Pattern& RokajEngine::getPattern(std::size_t patternIndex) const noexcept
 {
     return sequencer_.getPattern(patternIndex);
+}
+
+void RokajEngine::setSongChainImmediate(const std::vector<std::size_t>& chain)
+{
+    sequencer_.setSongChain(chain);
 }
 
 void RokajEngine::startRecording(RecordSource source) noexcept
@@ -118,6 +125,9 @@ void RokajEngine::drainCommands() noexcept
             case EngineCommand::Type::SetPerformFx:
                 performFx_.setParameters(cmd.fxParams);
                 break;
+            case EngineCommand::Type::SetSendBusParams:
+                mixerBus_.setSendBusParams(cmd.sendBusParams);
+                break;
             case EngineCommand::Type::SetMasterGainDb:
                 masterGainSmooth_.setTargetValue(dbToGain(static_cast<float>(cmd.doubleValue)));
                 break;
@@ -132,9 +142,14 @@ void RokajEngine::drainCommands() noexcept
             case EngineCommand::Type::SetBpm:
             {
                 sequencer_.setBpm(cmd.doubleValue);
+                const double syncedBpm = sequencer_.getBpm();
+                sampler_.setBpm(syncedBpm);
                 auto fx = performFx_.getParameters();
-                fx.bpm = sequencer_.getBpm();
+                fx.bpm = syncedBpm;
                 performFx_.setParameters(fx);
+                auto sends = mixerBus_.getSendBusParams();
+                sends.bpm = syncedBpm;
+                mixerBus_.setSendBusParams(sends);
                 break;
             }
             case EngineCommand::Type::SetSwing:
@@ -145,6 +160,12 @@ void RokajEngine::drainCommands() noexcept
                 break;
             case EngineCommand::Type::SetMetronome:
                 sequencer_.setMetronomeEnabled(cmd.boolValue);
+                break;
+            case EngineCommand::Type::SetCountIn:
+                sequencer_.setCountInEnabled(cmd.boolValue);
+                break;
+            case EngineCommand::Type::SetSongMode:
+                sequencer_.setSongModeEnabled(cmd.boolValue);
                 break;
             case EngineCommand::Type::SetActivePattern:
                 sequencer_.setActivePatternIndex(cmd.padIndex);
@@ -166,7 +187,6 @@ void RokajEngine::process(
     if (numSamples == 0 || outputL == nullptr || outputR == nullptr)
         return;
 
-    // Track input peak and capture mic/line input if recording AudioInput
     float inPeak = 0.0f;
     const bool isRec = recordingAudio_.load(std::memory_order_acquire);
     const auto recSrc = static_cast<RecordSource>(recordSource_.load(std::memory_order_acquire));
@@ -184,22 +204,22 @@ void RokajEngine::process(
     }
     peakIn_.store(inPeak, std::memory_order_relaxed);
 
-    // Clear output buffers before rendering sampler + metronome
     std::fill_n(outputL, numSamples, 0.0f);
     std::fill_n(outputR, numSamples, 0.0f);
 
     drainCommands();
 
-    // Collect sample-accurate sequencer triggers for this block
     blockTriggers_.clear();
     sequencer_.process(numSamples, outputL, outputR, [this](const SequencerTrigger& trig) noexcept {
         if (blockTriggers_.size() < blockTriggers_.capacity())
             blockTriggers_.push_back(trig);
     });
 
+    mixerBus_.clearSendAccumulators(numSamples);
+
     if (blockTriggers_.empty())
     {
-        sampler_.renderBlock(outputL, outputR, numSamples);
+        sampler_.renderBlockWithMixer(mixerBus_, outputL, outputR, numSamples);
     }
     else
     {
@@ -213,20 +233,19 @@ void RokajEngine::process(
             const std::size_t offset = std::min(trig.sampleOffset, numSamples);
             if (offset > cursor)
             {
-                sampler_.renderBlock(outputL + cursor, outputR + cursor, offset - cursor);
+                sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, offset - cursor);
                 cursor = offset;
             }
             sampler_.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
         }
 
         if (cursor < numSamples)
-            sampler_.renderBlock(outputL + cursor, outputR + cursor, numSamples - cursor);
+            sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, numSamples - cursor);
     }
 
-    // Apply live Perform FX chain
+    mixerBus_.processSendReturns(outputL, outputR, numSamples);
     performFx_.process(outputL, outputR, numSamples);
 
-    // Master gain, soft safety limiter, output telemetry, and Resample capture
     float outPeakL = 0.0f;
     float outPeakR = 0.0f;
     for (std::size_t i = 0; i < numSamples; ++i)
@@ -235,7 +254,6 @@ void RokajEngine::process(
         float l = outputL[i] * gain;
         float r = outputR[i] * gain;
 
-        // Soft ceiling limiter above +/-0.95 to keep output clean
         if (std::abs(l) > 0.95f)
             l = std::tanh(l);
         if (std::abs(r) > 0.95f)
@@ -255,44 +273,74 @@ void RokajEngine::process(
     peakOutR_.store(outPeakR, std::memory_order_relaxed);
     currentBeatTelemetry_.store(sequencer_.getCurrentBeat(), std::memory_order_relaxed);
     seqPlayingTelemetry_.store(sequencer_.isPlaying(), std::memory_order_relaxed);
+    countingInTelemetry_.store(sequencer_.isCountingIn(), std::memory_order_relaxed);
+    countInBeatTelemetry_.store(sequencer_.getCountInBeat(), std::memory_order_relaxed);
+    activePatternTelemetry_.store(sequencer_.getActivePatternIndex(), std::memory_order_relaxed);
+    activeSongStepTelemetry_.store(sequencer_.getCurrentSongStep(), std::memory_order_relaxed);
 }
 
 SampleBuffer RokajEngine::renderPatternOffline(std::size_t patternIndex, double sampleRate) const
 {
+    if (patternIndex >= kNumPatterns)
+        return {};
+    return renderSongOffline({ patternIndex }, sampleRate);
+}
+
+SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate) const
+{
     SampleBuffer result {};
     result.sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    result.name = "Pattern " + std::to_string(patternIndex + 1);
+    result.name = chain.size() == 1 ? ("Pattern " + std::to_string(chain[0] + 1)) : "Rokaj Song";
 
-    if (patternIndex >= kNumPatterns)
+    if (chain.empty())
         return result;
 
-    const auto& pat = sequencer_.getPattern(patternIndex);
-    const double loopBeats = pat.lengthBeats();
-    const double seconds = (loopBeats / sequencer_.getBpm()) * 60.0;
+    double totalBeats = 0.0;
+    for (std::size_t p : chain)
+    {
+        if (p < kNumPatterns)
+            totalBeats += sequencer_.getPattern(p).lengthBeats();
+    }
+
+    const double bpm = sequencer_.getBpm();
+    const double seconds = (totalBeats / bpm) * 60.0;
     const auto totalSamples = static_cast<std::size_t>(std::max(1.0, std::round(seconds * result.sampleRate)));
 
     result.left.assign(totalSamples, 0.0f);
     result.right.assign(totalSamples, 0.0f);
 
+    const ProcessSpec spec { .sampleRate = result.sampleRate, .maxBlockSize = 512, .numChannels = 2 };
+
     SamplerEngine offlineSampler;
-    offlineSampler.prepare(ProcessSpec { .sampleRate = result.sampleRate, .maxBlockSize = 512, .numChannels = 2 });
+    offlineSampler.prepare(spec);
+    offlineSampler.setBpm(bpm);
     for (std::size_t i = 0; i < kTotalPads; ++i)
     {
         offlineSampler.setPadSample(i, sampler_.getPadSample(i));
         offlineSampler.setPadSettings(i, sampler_.getPadSettings(i));
     }
 
+    MixerBus offlineMixer;
+    offlineMixer.prepare(spec);
+    auto sends = mixerBus_.getSendBusParams();
+    sends.bpm = bpm;
+    offlineMixer.setSendBusParams(sends);
+
     PatternSequencer offlineSeq;
     offlineSeq.prepare(result.sampleRate);
-    offlineSeq.setBpm(sequencer_.getBpm());
+    offlineSeq.setBpm(bpm);
     offlineSeq.setSwing(sequencer_.getSwing());
     offlineSeq.setMetronomeEnabled(false);
-    offlineSeq.setPattern(0, pat);
-    offlineSeq.setActivePatternIndex(0);
+    for (std::size_t p = 0; p < kNumPatterns; ++p)
+        offlineSeq.setPattern(p, sequencer_.getPattern(p));
+
+    offlineSeq.setSongChain(chain);
+    offlineSeq.setSongModeEnabled(chain.size() > 1);
+    offlineSeq.setActivePatternIndex(std::min(chain[0], kNumPatterns - 1));
     offlineSeq.setPlaying(true);
 
     PerformFx offlineFx;
-    offlineFx.prepare(ProcessSpec { .sampleRate = result.sampleRate, .maxBlockSize = 512, .numChannels = 2 });
+    offlineFx.prepare(spec);
     offlineFx.setParameters(performFx_.getParameters());
 
     constexpr std::size_t kBlock = 256;
@@ -310,9 +358,10 @@ SampleBuffer RokajEngine::renderPatternOffline(std::size_t patternIndex, double 
             triggers.push_back(trig);
         });
 
+        offlineMixer.clearSendAccumulators(count);
         if (triggers.empty())
         {
-            offlineSampler.renderBlock(outL, outR, count);
+            offlineSampler.renderBlockWithMixer(offlineMixer, outL, outR, count);
         }
         else
         {
@@ -326,15 +375,16 @@ SampleBuffer RokajEngine::renderPatternOffline(std::size_t patternIndex, double 
                 const std::size_t off = std::min(trig.sampleOffset, count);
                 if (off > cursor)
                 {
-                    offlineSampler.renderBlock(outL + cursor, outR + cursor, off - cursor);
+                    offlineSampler.renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, off - cursor);
                     cursor = off;
                 }
                 offlineSampler.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
             }
             if (cursor < count)
-                offlineSampler.renderBlock(outL + cursor, outR + cursor, count - cursor);
+                offlineSampler.renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, count - cursor);
         }
 
+        offlineMixer.processSendReturns(outL, outR, count);
         offlineFx.process(outL, outR, count);
     }
 

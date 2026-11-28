@@ -7,6 +7,7 @@
 #include <array>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
+#include <vector>
 
 namespace rokaj::io
 {
@@ -19,11 +20,15 @@ struct ProjectSnapshot
     float masterGainDb = 0.0f;
     std::size_t activeBank = 0;
     std::size_t activePattern = 0;
+    bool countInEnabled = false;
+    bool songMode = false;
+    std::vector<std::size_t> songChain {};
 
     std::array<rokaj::dsp::SampleBufferPtr, rokaj::dsp::kTotalPads> padSamples {};
     std::array<rokaj::dsp::PadSettings, rokaj::dsp::kTotalPads> padSettings {};
     std::array<rokaj::dsp::Pattern, rokaj::dsp::kNumPatterns> patterns {};
     rokaj::dsp::PerformFxParams fxParams {};
+    rokaj::dsp::SendBusParams sendBusParams {};
 };
 
 class AudioFileIO
@@ -38,7 +43,6 @@ public:
     static bool saveProjectFile(const juce::File& file, const ProjectSnapshot& snapshot);
     static bool loadProjectFile(const juce::File& file, ProjectSnapshot& outSnapshot);
 
-    // Synthesize a ready-to-play 8-pad starter drum/synth kit for bank A
     static std::array<rokaj::dsp::SampleBufferPtr, 8> createDemoKit(double sampleRate = 48000.0);
 
 private:

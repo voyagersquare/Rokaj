@@ -17,6 +17,10 @@ void PatternSequencer::prepare(double sampleRate) noexcept
 void PatternSequencer::reset() noexcept
 {
     currentBeat_ = 0.0;
+    countingIn_ = false;
+    countInProgress_ = 0.0;
+    countInBeat_ = 0;
+    songStepIndex_ = 0;
     lastMetronomeBeat_ = -1;
     clickEnv_ = 0.0f;
     clickPhase_ = 0.0;
@@ -27,13 +31,35 @@ void PatternSequencer::setPlaying(bool shouldPlay) noexcept
     if (!shouldPlay)
     {
         playing_ = false;
+        countingIn_ = false;
+        countInProgress_ = 0.0;
+        countInBeat_ = 0;
         currentBeat_ = 0.0;
         lastMetronomeBeat_ = -1;
     }
     else if (!playing_)
     {
         playing_ = true;
+        currentBeat_ = 0.0;
         lastMetronomeBeat_ = -1;
+
+        if (songMode_ && !songChain_.empty())
+        {
+            songStepIndex_ = 0;
+            activePattern_ = std::min(songChain_[0], kNumPatterns - 1);
+        }
+
+        if (recording_ && countInEnabled_)
+        {
+            countingIn_ = true;
+            countInProgress_ = 0.0;
+            countInBeat_ = 1;
+        }
+        else
+        {
+            countingIn_ = false;
+            countInBeat_ = 0;
+        }
     }
 }
 
@@ -61,6 +87,32 @@ void PatternSequencer::setQuantizeDivision(int division) noexcept
 void PatternSequencer::setMetronomeEnabled(bool enabled) noexcept
 {
     metronomeEnabled_ = enabled;
+}
+
+void PatternSequencer::setCountInEnabled(bool enabled) noexcept
+{
+    countInEnabled_ = enabled;
+}
+
+void PatternSequencer::setSongModeEnabled(bool enabled) noexcept
+{
+    songMode_ = enabled;
+    if (songMode_ && !songChain_.empty())
+    {
+        songStepIndex_ = std::min(songStepIndex_, songChain_.size() - 1);
+        activePattern_ = std::min(songChain_[songStepIndex_], kNumPatterns - 1);
+    }
+}
+
+void PatternSequencer::setSongChain(const std::vector<std::size_t>& chain)
+{
+    songChain_.clear();
+    songChain_.reserve(std::min(chain.size(), kMaxSongSteps));
+    for (std::size_t i = 0; i < chain.size() && i < kMaxSongSteps; ++i)
+        songChain_.push_back(std::min(chain[i], kNumPatterns - 1));
+
+    if (songStepIndex_ >= songChain_.size())
+        songStepIndex_ = 0;
 }
 
 void PatternSequencer::setActivePatternIndex(std::size_t patternIndex) noexcept
@@ -136,14 +188,13 @@ double PatternSequencer::quantizeBeat(double beat, int division, double loopLeng
 
 void PatternSequencer::recordLiveHit(std::size_t padIndex, float velocity, int semitoneOffset)
 {
-    if (!playing_ || !recording_ || padIndex >= kTotalPads)
+    if (!playing_ || !recording_ || countingIn_ || padIndex >= kTotalPads)
         return;
 
     auto& pat = patterns_[activePattern_];
     const double loopLen = pat.lengthBeats();
     const double beat = quantizeBeat(currentBeat_, quantizeDivision_, loopLen);
 
-    // Avoid exact duplicate hits on the same pad and quantized slot
     constexpr double kEpsilon = 1e-4;
     for (auto& existing : pat.events)
     {
@@ -202,18 +253,49 @@ void PatternSequencer::toggleStepEvent(
     }
 }
 
+void PatternSequencer::setStepVelocity(
+    std::size_t patternIndex,
+    double beatPos,
+    std::size_t padIndex,
+    float velocity)
+{
+    if (patternIndex >= kNumPatterns || padIndex >= kTotalPads)
+        return;
+
+    auto& pat = patterns_[patternIndex];
+    const double loopLen = pat.lengthBeats();
+    double pos = std::fmod(beatPos, loopLen);
+    if (pos < 0.0)
+        pos += loopLen;
+
+    constexpr double kEpsilon = 1e-3;
+    for (auto& ev : pat.events)
+    {
+        if (ev.padIndex == padIndex && std::abs(ev.beatPosition - pos) < kEpsilon)
+        {
+            ev.velocity = std::clamp(velocity, 0.05f, 1.0f);
+            return;
+        }
+    }
+
+    pat.events.push_back(SeqEvent {
+        .beatPosition = pos,
+        .padIndex = padIndex,
+        .velocity = std::clamp(velocity, 0.05f, 1.0f),
+        .semitoneOffset = 0
+    });
+}
+
 double PatternSequencer::applySwing(double beat) const noexcept
 {
     if (swing_ <= 0.0001f)
         return beat;
 
-    // Delay odd 16th notes (0.25, 0.75, 1.25...) proportionally to swing
     const double sixteenthIndex = beat * 4.0;
     const double nearest = std::round(sixteenthIndex);
     if (std::abs(sixteenthIndex - nearest) < 0.05 && (static_cast<long long>(nearest) % 2) != 0)
-    {
         return beat + static_cast<double>(swing_) * 0.125;
-    }
+
     return beat;
 }
 

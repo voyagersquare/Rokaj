@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rokaj/dsp/MixerBus.h"
 #include "rokaj/dsp/PatternSequencer.h"
 #include "rokaj/dsp/PerformFx.h"
 #include "rokaj/dsp/SamplerEngine.h"
@@ -36,6 +37,7 @@ struct EngineCommand
         StopAll,
         SetPadSettings,
         SetPerformFx,
+        SetSendBusParams,
         SetMasterGainDb,
         SetSequencerPlaying,
         SetSequencerRecording,
@@ -43,6 +45,8 @@ struct EngineCommand
         SetSwing,
         SetQuantize,
         SetMetronome,
+        SetCountIn,
+        SetSongMode,
         SetActivePattern,
         SetPatternLength
     };
@@ -55,6 +59,7 @@ struct EngineCommand
     double doubleValue = 0.0;
     PadSettings padSettings {};
     PerformFxParams fxParams {};
+    SendBusParams sendBusParams {};
 };
 
 class RokajEngine
@@ -65,10 +70,8 @@ public:
     void prepare(const ProcessSpec& spec);
     void reset() noexcept;
 
-    // UI / Host thread API (thread-safe via command queue or atomic flags)
     bool enqueueCommand(const EngineCommand& cmd) noexcept;
 
-    // Audio-thread or stopped-state direct sample/pattern updates
     void setPadSample(std::size_t padIndex, SampleBufferPtr sample) noexcept;
     [[nodiscard]] SampleBufferPtr getPadSample(std::size_t padIndex) const noexcept;
     void setPadSettingsImmediate(std::size_t padIndex, const PadSettings& settings) noexcept;
@@ -76,17 +79,15 @@ public:
 
     void setPatternImmediate(std::size_t patternIndex, const Pattern& pattern);
     [[nodiscard]] const Pattern& getPattern(std::size_t patternIndex) const noexcept;
+    void setSongChainImmediate(const std::vector<std::size_t>& chain);
 
-    // Recording control (captures audio into lock-free FIFO drained by UI thread)
     void startRecording(RecordSource source) noexcept;
     void stopRecording() noexcept;
     [[nodiscard]] bool isRecordingAudio() const noexcept { return recordingAudio_.load(std::memory_order_acquire); }
     [[nodiscard]] RecordSource getRecordSource() const noexcept { return static_cast<RecordSource>(recordSource_.load(std::memory_order_acquire)); }
 
-    // Drain captured audio frames on UI/background thread
     std::size_t drainRecordedFrames(std::vector<float>& outLeft, std::vector<float>& outRight);
 
-    // Main real-time audio callback (inputL/R optional for mic recording; outputL/R filled with sampler mix)
     void process(
         const float* inputL,
         const float* inputR,
@@ -94,8 +95,8 @@ public:
         float* outputR,
         std::size_t numSamples) noexcept;
 
-    // Offline render of a pattern to a stereo SampleBuffer (for WAV export & pattern bounce/resample)
     [[nodiscard]] SampleBuffer renderPatternOffline(std::size_t patternIndex, double sampleRate) const;
+    [[nodiscard]] SampleBuffer renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate) const;
 
     // Telemetry (thread-safe)
     [[nodiscard]] bool isPadPlaying(std::size_t padIndex) const noexcept { return sampler_.isPadPlaying(padIndex); }
@@ -105,18 +106,25 @@ public:
     [[nodiscard]] float getInputPeak() const noexcept { return peakIn_.load(std::memory_order_relaxed); }
     [[nodiscard]] double getCurrentBeat() const noexcept { return currentBeatTelemetry_.load(std::memory_order_relaxed); }
     [[nodiscard]] bool isSequencerPlaying() const noexcept { return seqPlayingTelemetry_.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool isCountingIn() const noexcept { return countingInTelemetry_.load(std::memory_order_relaxed); }
+    [[nodiscard]] int getCountInBeat() const noexcept { return countInBeatTelemetry_.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::size_t getActivePatternTelemetry() const noexcept { return activePatternTelemetry_.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::size_t getActiveSongStepTelemetry() const noexcept { return activeSongStepTelemetry_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::size_t getActiveVoiceCount() const noexcept { return sampler_.getActiveVoiceCount(); }
 
     [[nodiscard]] PatternSequencer& sequencer() noexcept { return sequencer_; }
     [[nodiscard]] const PatternSequencer& sequencer() const noexcept { return sequencer_; }
     [[nodiscard]] SamplerEngine& sampler() noexcept { return sampler_; }
     [[nodiscard]] PerformFx& performFx() noexcept { return performFx_; }
+    [[nodiscard]] MixerBus& mixerBus() noexcept { return mixerBus_; }
+    [[nodiscard]] const MixerBus& mixerBus() const noexcept { return mixerBus_; }
 
 private:
     void drainCommands() noexcept;
 
     ProcessSpec spec_ {};
     SamplerEngine sampler_ {};
+    MixerBus mixerBus_ {};
     PatternSequencer sequencer_ {};
     PerformFx performFx_ {};
     SmoothedValue<float> masterGainSmooth_ { 1.0f };
@@ -132,8 +140,11 @@ private:
     std::atomic<float> peakIn_ { 0.0f };
     std::atomic<double> currentBeatTelemetry_ { 0.0 };
     std::atomic<bool> seqPlayingTelemetry_ { false };
+    std::atomic<bool> countingInTelemetry_ { false };
+    std::atomic<int> countInBeatTelemetry_ { 0 };
+    std::atomic<std::size_t> activePatternTelemetry_ { 0 };
+    std::atomic<std::size_t> activeSongStepTelemetry_ { 0 };
 
-    // Pre-allocated scratch buffer for sample-accurate sub-block rendering
     std::vector<SequencerTrigger> blockTriggers_ {};
 };
 

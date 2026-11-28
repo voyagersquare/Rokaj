@@ -16,6 +16,25 @@ constexpr std::array<const char*, 16> kKeyShortcuts {
     "A", "S", "D", "F",
     "Z", "X", "C", "V"
 };
+
+struct ColorPreset
+{
+    const char* name;
+    std::uint32_t argb;
+};
+
+constexpr std::array<ColorPreset, 10> kColorPresets { {
+    { "Coral Red",   0xffe11d48U },
+    { "Orange",      0xfff97316U },
+    { "Amber Gold",  0xfff59e0bU },
+    { "Lime",        0xff84cc16U },
+    { "Emerald",     0xff10b981U },
+    { "Cyan",        0xff06b6d4U },
+    { "Sky Blue",    0xff3b82f6U },
+    { "Indigo",      0xff6366f1U },
+    { "Violet",      0xff8b5cf6U },
+    { "Magenta",     0xffec4899U }
+} };
 } // namespace
 
 PadGridComponent::PadGridComponent(RokajAudioProcessor& processor)
@@ -75,23 +94,26 @@ void PadGridComponent::paint(juce::Graphics& g)
         const bool isPlaying = processor_.getEngine().isPadPlaying(padIdx);
         const bool isRecording = (recordingPad == static_cast<int>(padIdx));
         const bool isDropHover = (dragHoverLocalPad_ == static_cast<int>(local));
+        const bool isSwapSource = (swapSourcePad_ == static_cast<int>(padIdx));
+        const bool isSwapTarget = (swapSourcePad_ >= 0 && swapTargetLocalPad_ == static_cast<int>(local) && !isSwapSource);
 
         const juce::Colour padCol(settings.colourArgb);
-        juce::Colour fillCol = hasSample ? padCol.withAlpha(0.24f) : colours::bgCard;
+        juce::Colour fillCol = hasSample ? padCol.withAlpha(settings.mute ? 0.08f : 0.24f) : colours::bgCard;
         if (isPlaying)
             fillCol = padCol.withAlpha(0.62f);
         if (isRecording)
             fillCol = colours::accentRed.withAlpha(0.45f);
-        if (isDropHover)
-            fillCol = colours::accentCyan.withAlpha(0.42f);
+        if (isDropHover || isSwapTarget)
+            fillCol = colours::accentCyan.withAlpha(0.45f);
+        else if (isSwapSource)
+            fillCol = colours::accentAmber.withAlpha(0.35f);
 
         g.setColour(fillCol);
         g.fillRoundedRectangle(rect, 9.0f);
 
-        // Top color bar
         if (hasSample || isRecording)
         {
-            g.setColour(isRecording ? colours::accentRed : padCol);
+            g.setColour(isRecording ? colours::accentRed : padCol.withAlpha(settings.mute ? 0.35f : 1.0f));
             g.fillRoundedRectangle(rect.getX() + 2.0f, rect.getY() + 2.0f, rect.getWidth() - 4.0f, 4.0f, 2.0f);
         }
 
@@ -103,14 +125,17 @@ void PadGridComponent::paint(juce::Graphics& g)
             {
                 const int numCols = std::max(8, static_cast<int>(waveRect.getWidth() * 0.5f));
                 const std::size_t total = sample->numSamples();
+                const auto regionStart = static_cast<std::size_t>(static_cast<double>(settings.startNormalized) * static_cast<double>(total));
+                const auto regionEnd = std::min(total, std::max(regionStart + 1, static_cast<std::size_t>(static_cast<double>(settings.endNormalized) * static_cast<double>(total))));
+                const std::size_t regionLen = regionEnd - regionStart;
                 const float midY = waveRect.getCentreY();
                 const float halfH = waveRect.getHeight() * 0.45f;
 
-                g.setColour((isPlaying ? juce::Colours::white : padCol).withAlpha(0.6f));
+                g.setColour((isPlaying ? juce::Colours::white : padCol).withAlpha(settings.mute ? 0.25f : 0.6f));
                 for (int c = 0; c < numCols; ++c)
                 {
-                    const auto idx0 = static_cast<std::size_t>((static_cast<double>(c) / static_cast<double>(numCols)) * static_cast<double>(total));
-                    const auto idx1 = std::min(total, std::max(idx0 + 1, static_cast<std::size_t>((static_cast<double>(c + 1) / static_cast<double>(numCols)) * static_cast<double>(total))));
+                    const auto idx0 = regionStart + static_cast<std::size_t>((static_cast<double>(c) / static_cast<double>(numCols)) * static_cast<double>(regionLen));
+                    const auto idx1 = std::min(regionEnd, std::max(idx0 + 1, regionStart + static_cast<std::size_t>((static_cast<double>(c + 1) / static_cast<double>(numCols)) * static_cast<double>(regionLen))));
                     float peak = 0.0f;
                     const std::size_t stride = std::max<std::size_t>(1, (idx1 - idx0) / 16);
                     for (std::size_t s = idx0; s < idx1; s += stride)
@@ -121,11 +146,11 @@ void PadGridComponent::paint(juce::Graphics& g)
                     g.drawVerticalLine(static_cast<int>(x), midY - h, midY + h);
                 }
 
-                // Live playhead bar
                 if (isPlaying)
                 {
                     const float norm = processor_.getEngine().getPadPlayheadNormalized(padIdx);
-                    const float px = waveRect.getX() + norm * waveRect.getWidth();
+                    const float rel = std::clamp((norm - settings.startNormalized) / std::max(0.001f, settings.endNormalized - settings.startNormalized), 0.0f, 1.0f);
+                    const float px = waveRect.getX() + rel * waveRect.getWidth();
                     g.setColour(juce::Colours::white);
                     g.fillRect(px - 1.0f, waveRect.getY(), 2.0f, waveRect.getHeight());
                 }
@@ -145,32 +170,37 @@ void PadGridComponent::paint(juce::Graphics& g)
             borderCol = colours::accentRed;
             borderWidth = 2.5f;
         }
-        else if (isDropHover)
+        else if (isDropHover || isSwapTarget)
         {
             borderCol = colours::accentCyan;
+            borderWidth = 2.5f;
+        }
+        else if (isSwapSource)
+        {
+            borderCol = colours::accentAmber;
             borderWidth = 2.5f;
         }
 
         g.setColour(borderCol);
         g.drawRoundedRectangle(rect, 9.0f, borderWidth);
 
-        // Top-left pad ID + bank letter (e.g. A1..A16)
+        // Top-left pad ID
         g.setColour(colours::textMuted);
         g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
         g.drawText(
-            juce::String::charToString(bankLetter) + juce::String(static_cast<int>(local + 1)),
+            juce::String::charToString(static_cast<juce::juce_wchar>(bankLetter)) + juce::String(static_cast<int>(local + 1)),
             rect.reduced(7.0f, 7.0f).removeFromTop(16.0f),
             juce::Justification::topLeft);
 
-        // Top-right keyboard shortcut badge
-        g.setColour(colours::textMuted.withAlpha(0.8f));
+        // Top-right shortcut or SWAP badge
+        g.setColour(swapMode_ ? colours::accentAmber : colours::textMuted.withAlpha(0.8f));
         g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
         g.drawText(
-            kKeyShortcuts[local],
+            swapMode_ ? "SWAP" : kKeyShortcuts[local],
             rect.reduced(7.0f, 7.0f).removeFromTop(16.0f),
             juce::Justification::topRight);
 
-        // Bottom sample name or empty hint
+        // Bottom sample name
         const auto labelArea = rect.reduced(6.0f, 6.0f).removeFromBottom(18.0f);
         g.setFont(juce::Font(juce::FontOptions(11.5f, hasSample ? juce::Font::bold : juce::Font::plain)));
         if (isRecording)
@@ -178,9 +208,14 @@ void PadGridComponent::paint(juce::Graphics& g)
             g.setColour(juce::Colours::white);
             g.drawText("REC...", labelArea, juce::Justification::centred);
         }
+        else if (isSwapTarget)
+        {
+            g.setColour(juce::Colours::white);
+            g.drawText("DROP TO SWAP", labelArea, juce::Justification::centred);
+        }
         else if (hasSample)
         {
-            g.setColour(colours::textPrimary);
+            g.setColour(settings.mute ? colours::textMuted : colours::textPrimary);
             g.drawText(juce::String(sample->name), labelArea, juce::Justification::centred, true);
         }
         else
@@ -189,16 +224,27 @@ void PadGridComponent::paint(juce::Graphics& g)
             g.drawText("Drop WAV/MP3", labelArea, juce::Justification::centred);
         }
 
-        // Choke group pill if assigned
+        // Status pills (Choke / Sync / Mute / Solo)
+        float badgeX = rect.getRight() - 6.0f;
+        auto drawBadge = [&](const juce::String& text, juce::Colour col, float width) {
+            badgeX -= width;
+            const juce::Rectangle<float> b(badgeX, rect.getBottom() - 36.0f, width, 14.0f);
+            g.setColour(colours::bgDark.withAlpha(0.85f));
+            g.fillRoundedRectangle(b, 3.0f);
+            g.setColour(col);
+            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            g.drawText(text, b, juce::Justification::centred);
+            badgeX -= 3.0f;
+        };
+
         if (settings.chokeGroup > 0 && hasSample)
-        {
-            const auto badge = juce::Rectangle<float>(rect.getRight() - 24.0f, rect.getBottom() - 36.0f, 18.0f, 14.0f);
-            g.setColour(colours::bgDark.withAlpha(0.8f));
-            g.fillRoundedRectangle(badge, 3.0f);
-            g.setColour(colours::accentAmber);
-            g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-            g.drawText("C" + juce::String(settings.chokeGroup), badge, juce::Justification::centred);
-        }
+            drawBadge("C" + juce::String(settings.chokeGroup), colours::accentAmber, 18.0f);
+        if (settings.stretchEnabled && hasSample)
+            drawBadge("SYNC", colours::accentCyan, 28.0f);
+        if (settings.solo)
+            drawBadge("S", colours::accentAmber, 14.0f);
+        if (settings.mute)
+            drawBadge("M", colours::accentRed, 14.0f);
     }
 }
 
@@ -220,7 +266,14 @@ void PadGridComponent::mouseDown(const juce::MouseEvent& event)
         return;
     }
 
-    // Velocity sensitive along pad height (bottom = louder, top = softer, clamped [0.55..1.0])
+    if (swapMode_ || event.mods.isShiftDown())
+    {
+        swapSourcePad_ = static_cast<int>(padIdx);
+        swapTargetLocalPad_ = local;
+        repaint();
+        return;
+    }
+
     const auto rect = getPadBounds(static_cast<std::size_t>(local));
     const float relY = std::clamp((event.position.y - rect.getY()) / std::max(1.0f, rect.getHeight()), 0.0f, 1.0f);
     const float velocity = 0.65f + relY * 0.35f;
@@ -230,8 +283,42 @@ void PadGridComponent::mouseDown(const juce::MouseEvent& event)
     repaint();
 }
 
+void PadGridComponent::mouseDrag(const juce::MouseEvent& event)
+{
+    if (swapSourcePad_ < 0)
+        return;
+
+    const int local = getLocalPadAtPosition(event.getPosition());
+    if (local != swapTargetLocalPad_)
+    {
+        swapTargetLocalPad_ = local;
+        repaint();
+    }
+}
+
 void PadGridComponent::mouseUp(const juce::MouseEvent&)
 {
+    if (swapSourcePad_ >= 0)
+    {
+        if (swapTargetLocalPad_ >= 0)
+        {
+            const std::size_t dstPad = processor_.getActiveBank() * rokaj::dsp::kPadsPerBank + static_cast<std::size_t>(swapTargetLocalPad_);
+            if (static_cast<int>(dstPad) != swapSourcePad_)
+            {
+                processor_.swapPads(static_cast<std::size_t>(swapSourcePad_), dstPad);
+                processor_.setSelectedPad(dstPad);
+                if (onPadSelected)
+                    onPadSelected(dstPad);
+                if (onSamplesChanged)
+                    onSamplesChanged();
+            }
+        }
+        swapSourcePad_ = -1;
+        swapTargetLocalPad_ = -1;
+        repaint();
+        return;
+    }
+
     if (heldPadIndex_ >= 0)
     {
         processor_.releasePadFromUi(static_cast<std::size_t>(heldPadIndex_), 0);
@@ -323,17 +410,33 @@ void PadGridComponent::openFileChooserForPad(std::size_t padIndex)
 
 void PadGridComponent::showPadContextMenu(std::size_t padIndex)
 {
+    juce::PopupMenu colorMenu;
+    for (std::size_t i = 0; i < kColorPresets.size(); ++i)
+        colorMenu.addItem(100 + static_cast<int>(i), kColorPresets[i].name);
+
     juce::PopupMenu menu;
     menu.addItem(1, "Load Audio File (WAV/MP3/FLAC)...");
     menu.addSeparator();
     menu.addItem(2, "Record Mic / Input to Pad");
     menu.addItem(3, "Resample Master to Pad");
     menu.addSeparator();
+    menu.addSubMenu("Pad Color", colorMenu);
     menu.addItem(4, "Normalize Sample");
     menu.addItem(5, "Duplicate to Next Empty Pad");
     menu.addItem(6, "Clear Pad");
 
     menu.showMenuAsync(juce::PopupMenu::Options {}, [this, padIndex](int result) {
+        if (result >= 100 && result < 100 + static_cast<int>(kColorPresets.size()))
+        {
+            auto s = processor_.getPadSettingsCopy(padIndex);
+            s.colourArgb = kColorPresets[static_cast<std::size_t>(result - 100)].argb;
+            processor_.updatePadSettings(padIndex, s);
+            if (onSamplesChanged)
+                onSamplesChanged();
+            repaint();
+            return;
+        }
+
         switch (result)
         {
             case 1:
