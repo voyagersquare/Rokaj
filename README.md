@@ -1,39 +1,67 @@
-# Rokaj
+# Rokaj Sampler
 
-C++20 / JUCE 8 (CMake) audio plugin predložak za **Windows x64 VST3 + Standalone**, s potpuno odvojenom DSP bibliotekom bez JUCE ovisnosti, Catch2 unit testovima i GitHub Actions CI workflowom.
+Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala Sampler**, izrađen u **C++20 / JUCE 8 / CMake** s potpuno odvojenim DSP engineom (`rokaj::dsp`), Catch2 unit testovima i automatskim GitHub Actions Windows x64 buildom.
+
+## Funkcionalnosti
+
+- **4 banke × 16 padova (64 pada — Banke A, B, C, D)**
+  - Drag-and-drop učitavanje `WAV`, `MP3`, `FLAC`, `AIFF`, `OGG` i Windows Media datoteka direktno na padove (podržava i ubacivanje više datoteka odjednom).
+  - Okidanje mišem (osjetljivo na poziciju/velocity), tipkovnicom (`1–4`, `Q–R`, `A–F`, `Z–V`) i **MIDI** kontrolerom (MPC note `36–51` za aktivnu banku, ili kromatski mod).
+  - Ugrađeni **Demo Kit** (Kick 808, Snare, Closed/Open Hat, Clap, Rimshot, Sub Bass, Lo-Fi Chord + demo pattern) za trenutni rad po pokretanju.
+- **SAMPLE — Uređivač sampla & snimanje**
+  - Interaktivni waveform prikaz s povlačenjem **Start / End** trim ručica i playhead kursorom uživo.
+  - Kontrole po padu: `Volume (dB)`, `Pitch (±24 st)`, `Pan`, `Attack`, `Release`, `1-Shot / Hold`, `Loop`, `Reverse`, `Choke Group (Off, 1–4)`, `Crop`, `Normalize`, `Clear`.
+  - **Snimanje zvuka uživo** s mikrofona / audio ulaza direktno na odabrani pad + **Resample** (snimanje master izlaza uključujući sekvencer i Perform FX direktno na pad).
+  - **Kromatski mod (`KEYS`)**: 2-oktavna klavijatura (`-12` do `+12` polutonova) za melodično sviranje odabranog sampla.
+- **SEQUENCE — Pattern Loop Sekvencer**
+  - **8 pattern slotova (`P1`–`P8`)** duljine `1`, `2`, `4` ili `8` taktova.
+  - Interaktivna step mreža (16 koraka po taktu s prebacivanjem taktova i playhead linijom), **live overdub snimanje** (`REC SEQ`), **BPM** (`40–240`), **metronom**, **kvantizacija** (`Off, 1/4, 1/8, 1/16, 1/32`), **swing** (`0–50%`), `Clear`, `Copy -> Next` i **Bounce to Pad**.
+- **PERFORM — Efekti za sviranje uživo**
+  - 5 vertikalnih performance fadera s **`HOLD`** (vraća se na neutralno pri puštanju) i **`LATCH`** modom:
+    1. **DJ Filter** (bipolarni Low-Pass ↔ High-Pass + rezonanca)
+    2. **Stutter / Beat Repeat** (sinkronizirano na BPM: `1/4`, `1/8`, `1/16`, `1/32`)
+    3. **Lo-Fi Crush** (bitcrush + smanjenje sample ratea + toplina)
+    4. **Reverb** (stereo prostor)
+    5. **Tape Stop** (vinyl brake usporavanje do zaustavljanja)
+  - Brzo prebacivanje patterna (`P1`–`P8`) i **Resample Live** direktno iz Perform pogleda.
+- **Projekti i Export**
+  - Spremanje i učitavanje samostalnih `.rokaj` projekata (ZIP arhiva s `project.json` + ugrađenim 24-bit WAV samplovima).
+  - Export aktivnog pattern loopa ili odabranog (trimanog) pada u **24-bit WAV**.
+
+## Prečaci na tipkovnici
+
+- `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V` — okidanje 16 padova aktivne banke
+- `Space` — Play / Stop sekvencera
+- `F1` / `F2` / `F3` — prebacivanje tabova `SAMPLE` / `SEQUENCE` / `PERFORM`
 
 ## Struktura projekta
 
 ```text
 Rokaj/
-├── CMakeLists.txt                       # Glavna CMake konfiguracija (C++20, JUCE 8, Catch2)
-├── CMakePresets.json                    # Preseti za Windows x64 i brze DSP-only testove
-├── cmake/
-│   └── CompilerWarnings.cmake           # Stroga upozorenja prevoditelja za projektne targete
+├── CMakeLists.txt
+├── CMakePresets.json
 ├── dsp/                                 # Odvojena čista C++20 DSP biblioteka (rokaj::dsp, bez JUCE-a)
-│   ├── CMakeLists.txt
-│   ├── include/rokaj/dsp/
-│   │   ├── Parameters.h                 # Definicije parametara, rasponi i dB/gain konverzije
-│   │   ├── SmoothedValue.h              # Real-time safe linearni smoother
-│   │   └── ProcessorDsp.h               # Glavna DSP klasa (Input Gain, Drive, Mix, Output Gain, Bypass)
+│   └── include/rokaj/dsp/
+│       ├── Types.h                      # 64-pad tipovi, SampleBuffer, PadSettings
+│       ├── SpscQueue.h                  # Lock-free SPSC red za audio thread
+│       ├── SmoothedValue.h              # Real-time safe smoothing
+│       ├── SamplerEngine.h              # 32-glasovni polifoni sampler (pitch, reverse, loop, choke)
+│       ├── PatternSequencer.h           # 8-pattern loop sekvencer, swing, quantize, metronom
+│       ├── PerformFx.h                  # DJ Filter, Stutter, Lo-Fi Crush, Reverb, Tape Stop
+│       └── RokajEngine.h                # Glavni DSP koordinator + lock-free snimanje/resample
+├── plugin/                              # JUCE 8 Windows 11 Standalone (.exe) + VST3 aplikacija
 │   └── src/
-│       └── ProcessorDsp.cpp
-├── plugin/                              # JUCE 8 sloj (VST3 + Standalone) povezan s rokaj::dsp
-│   ├── CMakeLists.txt
-│   └── src/
-│       ├── PluginProcessor.h/.cpp       # APVTS, host parametri, state recall, audio callback
-│       └── PluginEditor.h/.cpp          # Minimalni JUCE 8 GUI s kontrolama i attachmentima
-├── tests/                               # Catch2 v3 unit testovi za DSP (CTest integracija)
-│   ├── CMakeLists.txt
-│   └── src/
-│       └── ProcessorDspTests.cpp
-└── .github/workflows/
-    └── windows-build.yml                # Automatski Windows x64 build, testovi i ZIP artefakti
+│       ├── AudioFileIO.h/.cpp           # WAV/MP3/FLAC/OGG loader, WAV export, .rokaj save/load, Demo Kit
+│       ├── PluginProcessor.h/.cpp       # Audio/MIDI bridge, lock-free swap, recording
+│       ├── PluginEditor.h/.cpp          # Glavno 3-tab sučelje, transport, prečaci
+│       └── ui/                          # LookAndFeel, PadGrid, WaveformEditor, ChromaticKeyboard, Sequencer, Perform
+├── tests/                               # Catch2 v3 unit testovi (CTest)
+└── .github/workflows/windows-build.yml  # Automatski Windows x64 Release build i ZIP artefakti
 ```
 
-## Lokalni build (Windows x64)
+## Build & testiranje
 
-Preduvjeti: **CMake 3.22+**, **Visual Studio 2022+ (MSVC s C++20 podrškom)** i **Git**.
+### Windows 11 x64 (Standalone + VST3 + testovi)
 
 ```powershell
 cmake --preset windows-x64
@@ -41,13 +69,7 @@ cmake --build --preset windows-x64-release --parallel
 ctest --preset windows-x64-release
 ```
 
-Izlazne binarne datoteke:
-- **VST3**: `build/windows-x64/plugin/Rokaj_artefacts/Release/VST3/Rokaj.vst3`
-- **Standalone**: `build/windows-x64/plugin/Rokaj_artefacts/Release/Standalone/Rokaj.exe`
-
-## Brzi headless build i testovi samo za DSP (Windows / Linux / macOS)
-
-Pošto je `rokaj_dsp` potpuno odvojen od JUCE-a, DSP i unit testovi se mogu graditi i pokretati bez preuzimanja ili gradnje JUCE-a:
+### Brzi headless DSP testovi (Windows / Linux / macOS)
 
 ```bash
 cmake --preset dsp-tests
@@ -55,13 +77,9 @@ cmake --build --preset dsp-tests --parallel
 ctest --preset dsp-tests
 ```
 
-## GitHub Actions (Windows x64 CI i ZIP artefakti)
+### Preuzimanje gotovog Windows 11 `.exe` i `.vst3` iz GitHub Actions
 
-Na svaki push na `main`, pull request ili ručno pokretanje (`workflow_dispatch`), workflow [`.github/workflows/windows-build.yml`](.github/workflows/windows-build.yml):
-1. Preuzima/kešira **JUCE 8** (`8.0.17-security`) i **Catch2 v3** (`v3.16.1`).
-2. Gradi **Windows x64 Release** targete (`Rokaj.vst3`, `Rokaj.exe`, `rokaj_dsp_tests`) sa statičkim MSVC runtimeom (`/MT`).
-3. Pokreće sve unit testove putem `ctest`.
-4. Objavljuje preuzimljive ZIP artefakte:
-   - `Rokaj-Windows-x64` (kompletan paket: `VST3/Rokaj.vst3` + `Standalone/Rokaj.exe`)
-   - `Rokaj-Windows-x64-VST3` (`Rokaj.vst3`)
-   - `Rokaj-Windows-x64-Standalone` (`Rokaj.exe`)
+Svaki push na `main` automatski gradi Windows x64 Release verziju i generira ZIP artefakte u kartici **Actions**:
+- `Rokaj-Windows-x64` (`Standalone/Rokaj.exe` + `VST3/Rokaj.vst3`)
+- `Rokaj-Windows-x64-Standalone` (`Rokaj.exe`)
+- `Rokaj-Windows-x64-VST3` (`Rokaj.vst3`)

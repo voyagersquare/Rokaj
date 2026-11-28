@@ -1,8 +1,15 @@
 add_library(rokaj_dsp STATIC
-    src/ProcessorDsp.cpp
-    include/rokaj/dsp/Parameters.h
+    src/SamplerEngine.cpp
+    src/PatternSequencer.cpp
+    src/PerformFx.cpp
+    src/RokajEngine.cpp
+    include/rokaj/dsp/Types.h
+    include/rokaj/dsp/SpscQueue.h
     include/rokaj/dsp/SmoothedValue.h
-    include/rokaj/dsp/ProcessorDsp.h
+    include/rokaj/dsp/SamplerEngine.h
+    include/rokaj/dsp/PatternSequencer.h
+    include/rokaj/dsp/PerformFx.h
+    include/rokaj/dsp/RokajEngine.h
 )
 
 add_library(rokaj::dsp ALIAS rokaj_dsp)

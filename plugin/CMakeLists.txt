@@ -1,24 +1,37 @@
 juce_add_plugin(Rokaj
     COMPANY_NAME "VoyagerSquare"
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD ${ROKAJ_COPY_PLUGIN_AFTER_BUILD}
     PLUGIN_MANUFACTURER_CODE VsqR
     PLUGIN_CODE Rkaj
     FORMATS VST3 Standalone
     PRODUCT_NAME "Rokaj"
-    VST3_CATEGORIES Fx Distortion
+    VST3_CATEGORIES Instrument Sampler
 )
 
 target_sources(Rokaj
     PRIVATE
+        src/AudioFileIO.h
+        src/AudioFileIO.cpp
         src/PluginProcessor.h
         src/PluginProcessor.cpp
         src/PluginEditor.h
         src/PluginEditor.cpp
+        src/ui/RokajLookAndFeel.h
+        src/ui/PadGridComponent.h
+        src/ui/PadGridComponent.cpp
+        src/ui/WaveformEditorComponent.h
+        src/ui/WaveformEditorComponent.cpp
+        src/ui/ChromaticKeyboardComponent.h
+        src/ui/ChromaticKeyboardComponent.cpp
+        src/ui/SequencerViewComponent.h
+        src/ui/SequencerViewComponent.cpp
+        src/ui/PerformViewComponent.h
+        src/ui/PerformViewComponent.cpp
 )
 
 target_compile_features(Rokaj PRIVATE cxx_std_20)
@@ -32,12 +45,18 @@ target_compile_definitions(Rokaj
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_USE_MP3AUDIOFORMAT=1
+        JUCE_USE_FLAC=1
+        JUCE_USE_OGGVORBIS=1
+        JUCE_USE_WINDOWS_MEDIA_FORMAT=1
+        JUCE_MODAL_LOOPS_PERMITTED=0
 )
 
 target_link_libraries(Rokaj
     PRIVATE
         rokaj::dsp
         juce::juce_audio_utils
+        juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags

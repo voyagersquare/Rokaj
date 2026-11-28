@@ -1,0 +1,46 @@
+#pragma once
+
+#include "../PluginProcessor.h"
+
+#include <functional>
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
+
+namespace rokaj::ui
+{
+
+class PadGridComponent final : public juce::Component,
+                               public juce::FileDragAndDropTarget
+{
+public:
+    explicit PadGridComponent(RokajAudioProcessor& processor);
+
+    std::function<void(std::size_t)> onPadSelected;
+    std::function<void()> onSamplesChanged;
+    std::function<void(std::size_t, rokaj::dsp::RecordSource)> onRequestRecordToPad;
+
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+
+    // FileDragAndDropTarget
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    static const char* getShortcutLabel(std::size_t localIndex) noexcept;
+
+private:
+    [[nodiscard]] juce::Rectangle<float> getPadBounds(std::size_t localIndex) const noexcept;
+    [[nodiscard]] int getLocalPadAtPosition(juce::Point<int> pos) const noexcept;
+    void showPadContextMenu(std::size_t padIndex);
+    void openFileChooserForPad(std::size_t padIndex);
+
+    RokajAudioProcessor& processor_;
+    int dragHoverLocalPad_ = -1;
+    int heldPadIndex_ = -1;
+    std::unique_ptr<juce::FileChooser> fileChooser_;
+};
+
+} // namespace rokaj::ui
