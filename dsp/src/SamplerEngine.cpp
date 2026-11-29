@@ -261,16 +261,24 @@ void SamplerEngine::findBeatsSlice(const Voice& voice, double pos, int& outSlice
         }
     }
 
-    // Fallback when sample has no clear transients (e.g. steady tone): clean 1/16th beat subdivisions
+    // Fallback when sample has no clear transients (e.g. steady tone): clean 1/16th beat subdivisions of the full sample
+    const double fullLen = (voice.sample && !voice.sample->empty())
+        ? static_cast<double>(voice.sample->numSamples())
+        : regionLen;
     const int numSubdivisions = std::max(1, voice.stretchBeats * 4);
-    const double sliceLen = regionLen / static_cast<double>(numSubdivisions);
+    const double sliceLen = std::max(32.0, fullLen / static_cast<double>(numSubdivisions));
     const int idx = std::clamp(
-        static_cast<int>((pos - regionStart) / std::max(1.0, sliceLen)),
+        static_cast<int>(pos / sliceLen),
         0,
         numSubdivisions - 1);
     outSliceIdx = idx;
-    outStart = regionStart + static_cast<double>(idx) * sliceLen;
-    outEnd = std::min(regionEnd, outStart + sliceLen);
+    outStart = std::max(regionStart, static_cast<double>(idx) * sliceLen);
+    outEnd = std::min(regionEnd, static_cast<double>(idx + 1) * sliceLen);
+    if (outEnd <= outStart + 1.0)
+    {
+        outStart = regionStart;
+        outEnd = regionEnd;
+    }
 }
 
 void SamplerEngine::setPadSample(std::size_t padIndex, SampleBufferPtr sample) noexcept
@@ -381,14 +389,15 @@ void SamplerEngine::triggerPad(std::size_t padIndex, float velocity, int semiton
     const double sampleRateRatio = (sample->sampleRate > 0.0 ? sample->sampleRate : spec_.sampleRate) / spec_.sampleRate;
     const double pitchRate = std::max(0.01, sampleRateRatio * semitonesToRatio(totalPitch));
 
-    // Calculate BPM-synced time progression rate when Time-Stretch is enabled
+    // Calculate BPM-synced time progression rate based on the FULL sample's beat length (Ableton Live Warp behavior):
+    // moving Start (S) or End (E) trim markers changes playback bounds ONLY and never alters warp speed/tempo!
     double timeRate = pitchRate;
-    bool useStretch = settings.stretchEnabled && regionLen >= 256.0;
+    bool useStretch = settings.stretchEnabled && totalSamples >= 256.0;
     if (useStretch)
     {
         const double targetSeconds = (static_cast<double>(settings.stretchBeats) / bpm_) * 60.0;
         const double targetOutSamples = std::max(1.0, targetSeconds * spec_.sampleRate);
-        timeRate = std::clamp(regionLen / targetOutSamples, 0.05, 8.0);
+        timeRate = std::clamp(totalSamples / targetOutSamples, 0.05, 8.0);
     }
 
     const float padGain = dbToGain(settings.gainDb) * std::clamp(velocity, 0.0f, 1.0f);
@@ -494,20 +503,47 @@ void SamplerEngine::renderVoice(Voice& voice, float* outL, float* outR, std::siz
 
     const auto& leftData = voice.sample->left;
     const auto& rightData = voice.sample->right;
+    const double totalSamples = static_cast<double>(voice.sample->numSamples());
     const std::size_t maxIdx = voice.sample->numSamples() - 1;
-    const double loopLen = std::max(1.0, voice.endSample - voice.startSample);
     const double dir = voice.reverse ? -1.0 : 1.0;
 
-    // Live BPM & StretchMode tracking (allows changing BPM or Beats/Melodic on the fly like Ableton Live!)
-    if (voice.stretchEnabled && voice.padIndex < kTotalPads)
+    // Live S/E trim markers, Loop, BPM, and StretchMode tracking (Ableton Live Clip Warp behavior):
+    // moving S/E markers trims playback live while keeping warp tempo 100% locked to full sample beats!
+    if (voice.padIndex < kTotalPads)
     {
         const auto& liveSettings = padSettings_[voice.padIndex];
-        voice.stretchBeats = liveSettings.stretchBeats;
-        voice.stretchMode = liveSettings.stretchMode;
-        const double targetSeconds = (static_cast<double>(voice.stretchBeats) / bpm_) * 60.0;
-        const double targetOutSamples = std::max(1.0, targetSeconds * spec_.sampleRate);
-        voice.timeStepRate = std::clamp(loopLen / targetOutSamples, 0.05, 8.0);
+        voice.startSample = std::clamp(
+            static_cast<double>(liveSettings.startNormalized) * totalSamples,
+            0.0,
+            std::max(0.0, totalSamples - 1.0));
+        voice.endSample = std::clamp(
+            static_cast<double>(liveSettings.endNormalized) * totalSamples,
+            voice.startSample + 1.0,
+            totalSamples);
+        voice.loop = liveSettings.loop;
+
+        const bool wantStretch = liveSettings.stretchEnabled && totalSamples >= 256.0;
+        if (wantStretch != voice.stretchEnabled)
+        {
+            voice.stretchEnabled = wantStretch;
+            voice.grainOriginA = voice.readPos;
+            voice.grainOriginB = voice.readPos;
+            voice.grainPhase = 0.0;
+            voice.beatsSliceIndex = -1;
+            voice.beatsCursor = voice.readPos;
+        }
+
+        if (voice.stretchEnabled)
+        {
+            voice.stretchBeats = liveSettings.stretchBeats;
+            voice.stretchMode = liveSettings.stretchMode;
+            const double targetSeconds = (static_cast<double>(voice.stretchBeats) / bpm_) * 60.0;
+            const double targetOutSamples = std::max(1.0, targetSeconds * spec_.sampleRate);
+            voice.timeStepRate = std::clamp(totalSamples / targetOutSamples, 0.05, 8.0);
+        }
     }
+
+    const double loopLen = std::max(1.0, voice.endSample - voice.startSample);
 
     for (std::size_t i = 0; i < numSamples; ++i)
     {
@@ -547,7 +583,7 @@ void SamplerEngine::renderVoice(Voice& voice, float* outL, float* outR, std::siz
             // =========================================================================
             // Algorithm 1: BEATS (Ableton Live Beats Warp style for Drums & Percussion)
             // Preserves transient attacks 1:1 at native pitch rate; cleanly truncates
-            // tails when sped up, and forward-backward sustains the tail when slowed down.
+            // tails when sped up, and smoothly sustains the tail when slowed down.
             // =========================================================================
             int sliceIdx = 0;
             double sStart = voice.startSample;
@@ -599,12 +635,16 @@ void SamplerEngine::renderVoice(Voice& voice, float* outL, float* outR, std::siz
             {
                 if (!voice.beatsInTailReverse && voice.beatsCursor >= voice.beatsSliceEnd - 1.0)
                 {
-                    // Reached end of hit before next beat: enter Ableton <-> ping-pong tail sustain
+                    // Reached end of hit before next beat: smoothly crossfade into Ableton <-> tail sustain
+                    voice.beatsXfadePos = voice.beatsCursor;
+                    voice.beatsXfadeGain = 1.0f;
                     voice.beatsCursor = std::max(voice.beatsSliceStart, voice.beatsSliceEnd - 1.0);
                     voice.beatsInTailReverse = true;
                 }
                 else if (voice.beatsInTailReverse && voice.beatsCursor <= voice.beatsTailLoopStart)
                 {
+                    voice.beatsXfadePos = voice.beatsCursor;
+                    voice.beatsXfadeGain = 1.0f;
                     voice.beatsCursor = voice.beatsTailLoopStart;
                     voice.beatsInTailReverse = false;
                 }
@@ -619,11 +659,15 @@ void SamplerEngine::renderVoice(Voice& voice, float* outL, float* outR, std::siz
             {
                 if (!voice.beatsInTailReverse && voice.beatsCursor <= voice.beatsSliceStart)
                 {
+                    voice.beatsXfadePos = voice.beatsCursor;
+                    voice.beatsXfadeGain = 1.0f;
                     voice.beatsCursor = voice.beatsSliceStart;
                     voice.beatsInTailReverse = true;
                 }
                 else if (voice.beatsInTailReverse && voice.beatsCursor >= voice.beatsTailLoopStart)
                 {
+                    voice.beatsXfadePos = voice.beatsCursor;
+                    voice.beatsXfadeGain = 1.0f;
                     voice.beatsCursor = voice.beatsTailLoopStart;
                     voice.beatsInTailReverse = false;
                 }

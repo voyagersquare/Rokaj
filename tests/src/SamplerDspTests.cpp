@@ -463,6 +463,26 @@ TEST_CASE("SamplerEngine Time-Stretch locks sample duration to BPM beats (Beats 
     std::vector<float> bTailR(28800, 0.0f);
     engine.renderBlock(bTailL.data(), bTailR.data(), bTailL.size());
     REQUIRE_FALSE(engine.isPadPlaying(1));
+
+    // 3. Moving S/E markers must NOT change warp tempo (Ableton Live Clip Warp behavior):
+    // Trimming a 4-beat (2.0s @ 120 BPM) loop to half (0.0 -> 0.5) must finish in 2 beats (1.0s = 48000 samples), NOT 2.0s!
+    PadSettings trimmed = beats;
+    trimmed.startNormalized = 0.0f;
+    trimmed.endNormalized = 0.5f;
+    engine.setPadSettings(1, trimmed);
+    engine.triggerPad(1, 1.0f);
+
+    // At 0.8s (38400 samples), must still be playing
+    std::vector<float> t1L(38400, 0.0f);
+    std::vector<float> t1R(38400, 0.0f);
+    engine.renderBlock(t1L.data(), t1R.data(), t1L.size());
+    REQUIRE(engine.isPadPlaying(1));
+
+    // By 1.1s (+14400 samples = 52800 total), half-clip must have finished cleanly at exact same BPM!
+    std::vector<float> t2L(14400, 0.0f);
+    std::vector<float> t2R(14400, 0.0f);
+    engine.renderBlock(t2L.data(), t2R.data(), t2L.size());
+    REQUIRE_FALSE(engine.isPadPlaying(1));
 }
 
 TEST_CASE("MixerBus processes EQ, Mute/Solo, Compressor, and Delay/Reverb sends", "[dsp][mixer]")

@@ -64,7 +64,7 @@ private:
         Release
     };
 
-    static constexpr std::size_t kMaxTransients = 128;
+    static constexpr std::size_t kMaxTransients = 512;
 
     struct PadTransientMap
     {
