@@ -15,7 +15,8 @@ if(MSVC AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(ROKAJ_BUILD_PLUGIN "Build JUCE VST3 and Standalone plugin targets" ON)
+option(ROKAJ_BUILD_PLUGIN "Build JUCE Standalone (and optional VST3) targets" ON)
+option(ROKAJ_BUILD_VST3 "Also build VST3 plugin target" OFF)
 option(ROKAJ_BUILD_TESTS "Build Catch2 unit tests for the DSP library" ON)
 option(ROKAJ_COPY_PLUGIN_AFTER_BUILD "Copy VST3 plugin to system folder after build" OFF)
 

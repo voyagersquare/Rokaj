@@ -1,3 +1,8 @@
+set(ROKAJ_PLUGIN_FORMATS Standalone)
+if(ROKAJ_BUILD_VST3)
+    list(APPEND ROKAJ_PLUGIN_FORMATS VST3)
+endif()
+
 juce_add_plugin(Rokaj
     COMPANY_NAME "VoyagerSquare"
     IS_SYNTH TRUE
@@ -8,7 +13,7 @@ juce_add_plugin(Rokaj
     COPY_PLUGIN_AFTER_BUILD ${ROKAJ_COPY_PLUGIN_AFTER_BUILD}
     PLUGIN_MANUFACTURER_CODE VsqR
     PLUGIN_CODE Rkaj
-    FORMATS VST3 Standalone
+    FORMATS ${ROKAJ_PLUGIN_FORMATS}
     PRODUCT_NAME "Rokaj"
     VST3_CATEGORIES Instrument Sampler
 )

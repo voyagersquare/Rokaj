@@ -1,4 +1,4 @@
-name: Windows x64 Build & Test
+name: Windows x64 Portable Build & Test
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build-windows-x64:
-    name: Build Windows x64 (VST3 + Standalone + Tests)
+    name: Build Windows x64 Portable (Standalone + Tests)
     runs-on: windows-latest
 
     steps:
@@ -34,16 +34,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-fetchcontent-
 
-      - name: Configure CMake (Windows x64)
+      - name: Configure CMake (Windows x64 Portable)
         shell: pwsh
         run: |
           cmake -S . -B build -A x64 `
             -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.cache/fetchcontent" `
             -DROKAJ_BUILD_PLUGIN=ON `
+            -DROKAJ_BUILD_VST3=OFF `
             -DROKAJ_BUILD_TESTS=ON `
             -DROKAJ_COPY_PLUGIN_AFTER_BUILD=OFF
 
-      - name: Build Release (VST3, Standalone, Unit Tests)
+      - name: Build Release (Portable Standalone + Unit Tests)
         shell: pwsh
         run: cmake --build build --config Release --parallel
 
@@ -51,56 +52,26 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build --build-config Release --output-on-failure
 
-      - name: Stage VST3 & Standalone Artifacts
+      - name: Stage Portable Artifact
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
-          $vst3Path = "build/plugin/Rokaj_artefacts/Release/VST3/Rokaj.vst3"
           $standalonePath = "build/plugin/Rokaj_artefacts/Release/Standalone/Rokaj.exe"
-
-          if (-not (Test-Path $vst3Path)) {
-            throw "Expected VST3 bundle not found at $vst3Path"
-          }
           if (-not (Test-Path $standalonePath)) {
-            throw "Expected Standalone executable not found at $standalonePath"
+            throw "Expected portable executable not found at $standalonePath"
           }
 
-          New-Item -ItemType Directory -Force -Path "dist/vst3" | Out-Null
-          New-Item -ItemType Directory -Force -Path "dist/standalone" | Out-Null
-          New-Item -ItemType Directory -Force -Path "dist/bundle/VST3" | Out-Null
-          New-Item -ItemType Directory -Force -Path "dist/bundle/Standalone" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/portable" | Out-Null
+          Copy-Item -Force $standalonePath "dist/portable/Rokaj.exe"
 
-          Copy-Item -Recurse -Force $vst3Path "dist/vst3/Rokaj.vst3"
-          Copy-Item -Force $standalonePath "dist/standalone/Rokaj.exe"
+          Write-Host "Staged portable artifact:"
+          Get-ChildItem -Recurse "dist/portable" | Select-Object FullName, Length
 
-          Copy-Item -Recurse -Force $vst3Path "dist/bundle/VST3/Rokaj.vst3"
-          Copy-Item -Force $standalonePath "dist/bundle/Standalone/Rokaj.exe"
-          Copy-Item -Force "README.md" "dist/bundle/README.md"
-
-          Write-Host "Staged artifacts:"
-          Get-ChildItem -Recurse "dist" | Select-Object FullName, Length
-
-      - name: Upload Windows x64 Bundle ZIP Artifact (VST3 + Standalone)
+      - name: Upload Windows x64 Portable ZIP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Rokaj-Windows-x64
-          path: dist/bundle
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Windows x64 VST3 ZIP Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Rokaj-Windows-x64-VST3
-          path: dist/vst3
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Windows x64 Standalone ZIP Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Rokaj-Windows-x64-Standalone
-          path: dist/standalone
+          name: Rokaj-Windows-x64-Portable
+          path: dist/portable
           if-no-files-found: error
           retention-days: 30
