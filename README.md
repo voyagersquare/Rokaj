@@ -29,13 +29,18 @@ Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala
   - Samostalni `.rokaj` projekti (ZIP s `project.json` v2 + ugrađenim 24-bit WAV samplovima).
   - 24-bit WAV export aktivnog patterna, cijelog **Song Chaina** ili odabranog pada.
 
-## Prečaci na tipkovnici
+- **Prečaci na tipkovnici**
 
 - `1 2 3 4` / `Q W E R` / `A S D F` / `Z X C V` — okidanje 16 padova aktivne banke
 - `Space` — Play / Stop sekvencera
+- `Ctrl + Desni klik + povlačenje` (u `SEQUENCE` tabu) — odabir više nota odjednom, zatim `Delete` / `Backspace` za brisanje (`Esc` poništava odabir, `Ctrl+A` odabire sve vidljive note)
 - `Ctrl+Z` / `Ctrl+Y` — Undo / Redo izmjena sekvencera
 - `F1` / `F2` / `F3` / `F4` — prebacivanje tabova `SAMPLE` / `SEQUENCE` / `MIXER` / `PERFORM`
 - `Shift + povlačenje pada` — brza zamjena dva pada (Swap)
+
+## Audio driveri (Windows 11)
+
+- Podržani su **svi ASIO driveri** (`JUCE_ASIO=1`: npr. UMC ASIO, Focusrite, Steinberg, RME, ASIO4ALL, FL Studio ASIO, FlexASIO...), kao i **Windows Audio (WASAPI / Exclusive / Low Latency)** i **DirectSound** putem **Options → Audio/MIDI Settings**.
 
 ## Build & testiranje
 

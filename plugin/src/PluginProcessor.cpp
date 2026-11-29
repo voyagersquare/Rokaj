@@ -877,6 +877,43 @@ void RokajAudioProcessor::setPatternStepVelocity(
     syncPatternToEngine(patternIndex);
 }
 
+void RokajAudioProcessor::deletePatternSteps(
+    std::size_t patternIndex,
+    const std::vector<std::pair<std::size_t, double>>& stepsToDelete)
+{
+    if (patternIndex >= rokaj::dsp::kNumPatterns || stepsToDelete.empty())
+        return;
+
+    auto& events = uiPatterns_[patternIndex].events;
+    constexpr double kEps = 0.08;
+
+    const bool anyMatches = std::any_of(events.begin(), events.end(), [&](const rokaj::dsp::SeqEvent& ev) {
+        for (const auto& [padIdx, beatPos] : stepsToDelete)
+        {
+            if (ev.padIndex == padIdx && std::abs(ev.beatPosition - beatPos) < kEps)
+                return true;
+        }
+        return false;
+    });
+
+    if (!anyMatches)
+        return;
+
+    pushSequencerUndoState();
+    events.erase(
+        std::remove_if(events.begin(), events.end(), [&](const rokaj::dsp::SeqEvent& ev) {
+            for (const auto& [padIdx, beatPos] : stepsToDelete)
+            {
+                if (ev.padIndex == padIdx && std::abs(ev.beatPosition - beatPos) < kEps)
+                    return true;
+            }
+            return false;
+        }),
+        events.end());
+
+    syncPatternToEngine(patternIndex);
+}
+
 void RokajAudioProcessor::clearPattern(std::size_t patternIndex)
 {
     if (patternIndex >= rokaj::dsp::kNumPatterns)

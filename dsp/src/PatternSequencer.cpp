@@ -286,6 +286,31 @@ void PatternSequencer::setStepVelocity(
     });
 }
 
+std::size_t PatternSequencer::removeStepEvents(
+    std::size_t patternIndex,
+    const std::vector<std::pair<std::size_t, double>>& padAndBeats)
+{
+    if (patternIndex >= kNumPatterns || padAndBeats.empty())
+        return 0;
+
+    auto& events = patterns_[patternIndex].events;
+    const std::size_t before = events.size();
+    constexpr double kEpsilon = 0.08;
+
+    events.erase(
+        std::remove_if(events.begin(), events.end(), [&](const SeqEvent& ev) {
+            for (const auto& [padIdx, beatPos] : padAndBeats)
+            {
+                if (ev.padIndex == padIdx && std::abs(ev.beatPosition - beatPos) < kEpsilon)
+                    return true;
+            }
+            return false;
+        }),
+        events.end());
+
+    return before - events.size();
+}
+
 double PatternSequencer::applySwing(double beat) const noexcept
 {
     if (swing_ <= 0.0001f)

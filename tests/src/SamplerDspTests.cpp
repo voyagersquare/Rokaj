@@ -527,6 +527,15 @@ TEST_CASE("PatternSequencer supports Count-In, Song Mode chaining, and step velo
     REQUIRE(trigs[0].padIndex == 0);
     REQUIRE(trigs[1].padIndex == 1);
     REQUIRE(seq.getActivePatternIndex() == 1);
+
+    // Batch multi-note deletion removes only targeted events
+    seq.toggleStepEvent(0, 1.0, 2, 0.8f, 0);
+    seq.toggleStepEvent(0, 2.0, 3, 0.7f, 0);
+    REQUIRE(seq.getPattern(0).events.size() == 3);
+    const std::size_t removed = seq.removeStepEvents(0, { { 0, 0.0 }, { 2, 1.0 } });
+    REQUIRE(removed == 2);
+    REQUIRE(seq.getPattern(0).events.size() == 1);
+    REQUIRE(seq.getPattern(0).events[0].padIndex == 3);
 }
 
 TEST_CASE("RokajEngine renders multi-pattern Song Mode offline", "[dsp][engine]")

@@ -264,7 +264,7 @@ void RokajAudioProcessorEditor::selectBank(std::size_t bank)
     waveformEditor_.syncFromSelectedPad();
     mixerView_.syncFromProcessor();
     padGrid_.repaint();
-    sequencerView_.repaint();
+    sequencerView_.clearSelection();
 }
 
 void RokajAudioProcessorEditor::toggleRecordToPad(std::size_t padIndex, rokaj::dsp::RecordSource source)
@@ -506,9 +506,28 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
+    if (activeTab_ == TabMode::Sequence)
+    {
+        if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
+        {
+            if (sequencerView_.deleteSelectedSteps())
+                return true;
+        }
+        if (key == juce::KeyPress::escapeKey && sequencerView_.hasSelectedSteps())
+        {
+            sequencerView_.clearSelection();
+            return true;
+        }
+    }
+
     if (key.getModifiers().isCommandDown())
     {
         const auto ch = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+        if (ch == 'A' && activeTab_ == TabMode::Sequence)
+        {
+            sequencerView_.selectAllVisibleSteps();
+            return true;
+        }
         if (ch == 'Z')
         {
             if (key.getModifiers().isShiftDown())

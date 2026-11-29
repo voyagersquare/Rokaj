@@ -5,6 +5,8 @@
 #include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <utility>
+#include <vector>
 
 namespace rokaj::ui
 {
@@ -17,17 +19,25 @@ public:
     std::function<void()> onPatternModified;
 
     void syncFromProcessor();
+    bool deleteSelectedSteps();
+    void clearSelection();
+    void selectAllVisibleSteps();
+    [[nodiscard]] bool hasSelectedSteps() const noexcept { return !selectedSteps_.empty(); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
 private:
     static constexpr int kStepsPerBar = 16;
 
     [[nodiscard]] juce::Rectangle<float> getSongChipBounds(std::size_t idx) const noexcept;
+    [[nodiscard]] juce::Rectangle<float> getMarqueeRect() const noexcept;
+    [[nodiscard]] bool isStepSelected(std::size_t padIdx, double beatPos) const noexcept;
+    void updateSelectionFromMarquee();
 
     RokajAudioProcessor& processor_;
     int visibleBarPage_ = 0;
@@ -42,6 +52,12 @@ private:
     float dragStartY_ = 0.0f;
     float dragStartVelocity_ = 0.9f;
     bool dragMovedEnough_ = false;
+
+    // Ctrl + Right-Click drag marquee selection state
+    bool marqueeActive_ = false;
+    juce::Point<float> marqueeStart_ {};
+    juce::Point<float> marqueeEnd_ {};
+    std::vector<std::pair<std::size_t, double>> selectedSteps_ {};
 
     std::array<juce::TextButton, rokaj::dsp::kNumPatterns> patternButtons_;
     juce::ComboBox barsCombo_;

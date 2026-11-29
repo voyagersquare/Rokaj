@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace rokaj::dsp
@@ -82,6 +83,7 @@ public:
     void recordLiveHit(std::size_t padIndex, float velocity = 1.0f, int semitoneOffset = 0);
     void toggleStepEvent(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity = 0.9f, int semitoneOffset = 0);
     void setStepVelocity(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity);
+    std::size_t removeStepEvents(std::size_t patternIndex, const std::vector<std::pair<std::size_t, double>>& padAndBeats);
 
     [[nodiscard]] static double quantizeBeat(double beat, int division, double loopLengthBeats) noexcept;
 

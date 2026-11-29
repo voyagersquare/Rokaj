@@ -54,6 +54,10 @@ target_compile_definitions(Rokaj
         JUCE_MODAL_LOOPS_PERMITTED=0
 )
 
+if(WIN32)
+    target_compile_definitions(Rokaj PUBLIC JUCE_ASIO=1)
+endif()
+
 target_link_libraries(Rokaj
     PRIVATE
         rokaj::dsp

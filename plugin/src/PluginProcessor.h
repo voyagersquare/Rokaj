@@ -88,6 +88,7 @@ public:
     void setPatternLengthBars(std::size_t patternIndex, int bars);
     void togglePatternStep(std::size_t patternIndex, double beatPos, std::size_t padIndex);
     void setPatternStepVelocity(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity, bool recordUndo = false);
+    void deletePatternSteps(std::size_t patternIndex, const std::vector<std::pair<std::size_t, double>>& stepsToDelete);
     void clearPattern(std::size_t patternIndex);
     void copyPattern(std::size_t srcIndex, std::size_t dstIndex);
     void bounceActivePatternToPad(std::size_t targetPad);
