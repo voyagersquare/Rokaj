@@ -14,6 +14,50 @@ constexpr std::array<int, 16> kPadKeyCodes {
 };
 } // namespace
 
+void RokajAudioProcessorEditor::MetronomeIconButton::paintButton(
+    juce::Graphics& g,
+    bool shouldDrawButtonAsHighlighted,
+    bool shouldDrawButtonAsDown)
+{
+    const bool isOn = getToggleState();
+    const auto bg = isOn ? rokaj::ui::colours::accentBright : juce::Colour(0xff343c47);
+    getLookAndFeel().drawButtonBackground(g, *this, bg, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+
+    const auto iconCol = isOn ? rokaj::ui::colours::textDark : rokaj::ui::colours::textPrimary;
+    const auto b = getLocalBounds().toFloat().reduced(5.0f, 3.5f);
+    const float cx = b.getCentreX();
+    const float topY = b.getY() + 1.0f;
+    const float botY = b.getBottom() - 1.0f;
+    const float h = std::max(8.0f, botY - topY);
+    const float halfBot = std::min(b.getWidth() * 0.42f, h * 0.44f);
+    const float halfTop = halfBot * 0.36f;
+
+    // Classic trapezoidal metronome body
+    juce::Path body;
+    body.startNewSubPath(cx - halfTop, topY);
+    body.lineTo(cx + halfTop, topY);
+    body.lineTo(cx + halfBot, botY);
+    body.lineTo(cx - halfBot, botY);
+    body.closeSubPath();
+
+    g.setColour(iconCol);
+    g.strokePath(body, juce::PathStrokeType(1.55f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+
+    // Base crossbar
+    const float baseBarY = botY - h * 0.22f;
+    g.drawLine(cx - halfBot * 0.86f, baseBarY, cx + halfBot * 0.86f, baseBarY, 1.3f);
+
+    // Tilted pendulum arm + sliding weight dot
+    const float pivotY = baseBarY;
+    const float tipX = cx + halfBot * 0.78f;
+    const float tipY = topY + h * 0.14f;
+    g.drawLine(cx, pivotY, tipX, tipY, 1.6f);
+
+    const float weightX = cx + (tipX - cx) * 0.62f;
+    const float weightY = pivotY + (tipY - pivotY) * 0.62f;
+    g.fillEllipse(weightX - 2.1f, weightY - 2.1f, 4.2f, 4.2f);
+}
+
 RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& processor)
     : AudioProcessorEditor(&processor)
     , processor_(processor)
@@ -121,7 +165,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     };
     addAndMakeVisible(rackPadPanSlider_);
 
-    // Left Rack Module 2: Transport, Recorder & Project Buttons
+    // Left Rack Module 2: Transport (PLAY | LOOP | REC SEQ | Metro Icon), Recorder & Project Buttons
     playButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentGreen);
     playButton_.onClick = [this] {
         const bool wasPlaying = processor_.getEngine().isSequencerPlaying();
@@ -130,6 +174,21 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
         playButton_.setButtonText(!wasPlaying ? "STOP" : "PLAY");
     };
     addAndMakeVisible(playButton_);
+
+    transportLoopButton_.setClickingTogglesState(true);
+    transportLoopButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentGreen);
+    transportLoopButton_.setTooltip("Loop playback for the selected pad (independent of step sequencer)");
+    transportLoopButton_.onClick = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.loop = transportLoopButton_.getToggleState();
+        processor_.updatePadSettings(pad, s);
+        waveformEditor_.syncFromSelectedPad();
+        padGrid_.repaint();
+        repaint(rackSlot1Bounds_);
+    };
+    addAndMakeVisible(transportLoopButton_);
 
     seqRecButton_.setClickingTogglesState(true);
     seqRecButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentRed);
@@ -141,8 +200,6 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     };
     addAndMakeVisible(seqRecButton_);
 
-    metroButton_.setClickingTogglesState(true);
-    metroButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
     metroButton_.onClick = [this] {
         processor_.setMetronomeEnabled(metroButton_.getToggleState());
     };
@@ -325,8 +382,8 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     addChildComponent(performView_);
 
     setResizable(true, true);
-    setResizeLimits(1060, 680, 1920, 1200);
-    setSize(1240, 770);
+    setResizeLimits(1140, 720, 1920, 1200);
+    setSize(1360, 840);
 
     selectBank(processor_.getActiveBank());
     setActiveTab(TabMode::Sample);
@@ -375,6 +432,7 @@ void RokajAudioProcessorEditor::syncRackAndMacros()
     rackMuteBtn_.setToggleState(s.mute, juce::dontSendNotification);
     rackPadVolSlider_.setValue(s.gainDb, juce::dontSendNotification);
     rackPadPanSlider_.setValue(s.pan, juce::dontSendNotification);
+    transportLoopButton_.setToggleState(s.loop, juce::dontSendNotification);
 
     macroBassSlider_.setValue(s.eqLowDb, juce::dontSendNotification);
     macroTrebleSlider_.setValue(s.eqHighDb, juce::dontSendNotification);
@@ -801,8 +859,8 @@ void RokajAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced(8);
 
-    // Split into Left Rack Column (~278 px) and Right Main Chassis
-    const int leftW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.245f), 268, 315);
+    // Split into Left Rack Column (~308 px) and Right Main Chassis
+    const int leftW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.252f), 296, 345);
     leftRackBounds_ = area.removeFromLeft(leftW);
     area.removeFromLeft(8);
     auto rightCol = area;
@@ -817,10 +875,10 @@ void RokajAudioProcessorEditor::resized()
         bRow.removeFromLeft(38); // "BANK" caption
         for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
         {
-            bankButtons_[b].setBounds(bRow.removeFromLeft(32));
+            bankButtons_[b].setBounds(bRow.removeFromLeft(34));
             bRow.removeFromLeft(3);
         }
-        swapModeButton_.setBounds(bRow.removeFromRight(52));
+        swapModeButton_.setBounds(bRow.removeFromRight(54));
     }
 
     leftBay.removeFromTop(6);
@@ -838,25 +896,29 @@ void RokajAudioProcessorEditor::resized()
         row2.removeFromLeft(3);
         rackMuteBtn_.setBounds(row2.removeFromLeft(24).reduced(0, 4));
         row2.removeFromLeft(6);
-        rackPadPanSlider_.setBounds(row2.removeFromRight(62));
+        rackPadPanSlider_.setBounds(row2.removeFromRight(66));
         row2.removeFromRight(4);
         rackPadVolSlider_.setBounds(row2);
     }
 
     leftBay.removeFromTop(8);
 
-    // Slot 2: Transport, Recorder & Project Controls (168 px)
+    // Slot 2: Transport (PLAY | LOOP | REC SEQ | Metro Icon), Recorder & Project Controls (168 px)
     rackSlot2Bounds_ = leftBay.removeFromTop(168);
     {
         auto s2 = rackSlot2Bounds_;
         auto silverTop = s2.removeFromTop(86).reduced(12, 5);
         auto tRow1 = silverTop.removeFromTop(24);
-        const int tBtnW = (tRow1.getWidth() - 8) / 3;
-        playButton_.setBounds(tRow1.removeFromLeft(tBtnW));
+        const int metroW = 34;
+        metroButton_.setBounds(tRow1.removeFromRight(metroW));
+        tRow1.removeFromRight(4);
+        const int playW = static_cast<int>(static_cast<float>(tRow1.getWidth() - 8) * 0.34f);
+        const int loopW = static_cast<int>(static_cast<float>(tRow1.getWidth() - 8) * 0.30f);
+        playButton_.setBounds(tRow1.removeFromLeft(playW));
         tRow1.removeFromLeft(4);
-        seqRecButton_.setBounds(tRow1.removeFromLeft(tBtnW));
+        transportLoopButton_.setBounds(tRow1.removeFromLeft(loopW));
         tRow1.removeFromLeft(4);
-        metroButton_.setBounds(tRow1);
+        seqRecButton_.setBounds(tRow1);
 
         silverTop.removeFromTop(5);
         auto tRow2 = silverTop.removeFromTop(24);

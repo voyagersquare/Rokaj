@@ -72,10 +72,24 @@ private:
     juce::Slider rackPadVolSlider_;
     juce::Slider rackPadPanSlider_;
 
+    // Custom vector Metronome icon toggle button
+    class MetronomeIconButton final : public juce::Button
+    {
+    public:
+        MetronomeIconButton() : Button("Metronome")
+        {
+            setClickingTogglesState(true);
+            setTooltip("Metronome (Click Track)");
+        }
+
+        void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+    };
+
     // Left Rack Module 2: Transport, Recorder & Project Controls
     juce::TextButton playButton_ { "PLAY" };
+    juce::TextButton transportLoopButton_ { "LOOP" };
     juce::TextButton seqRecButton_ { "REC SEQ" };
-    juce::TextButton metroButton_ { "METRO" };
+    MetronomeIconButton metroButton_;
     juce::Slider bpmSlider_;
     juce::ComboBox quantizeCombo_;
 

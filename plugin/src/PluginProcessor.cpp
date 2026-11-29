@@ -788,10 +788,13 @@ void RokajAudioProcessor::toggleTransportPlay()
 
     setSequencerPlaying(true);
 
-    // If not recording and the active pattern/song has no programmed notes yet,
-    // immediately trigger the selected pad (or first loaded pad) so Spacebar plays loaded loops right away.
     if (uiSeqRecording_)
         return;
+
+    auto padHasContent = [this](std::size_t padIdx) {
+        const auto s = getPadSampleCopy(padIdx);
+        return (s && !s->empty()) || pluginHost_.getPadInstrumentInfo(padIdx).loaded;
+    };
 
     const std::size_t activePat = std::min(uiActivePattern_, rokaj::dsp::kNumPatterns - 1);
     const bool patternEmpty = uiSongMode_
@@ -800,15 +803,27 @@ void RokajAudioProcessor::toggleTransportPlay()
           })
         : uiPatterns_[activePat].events.empty();
 
+    const std::size_t selectedPad = getSelectedPad();
+    const bool selectedPadLoops = (selectedPad < rokaj::dsp::kTotalPads) && uiPadSettings_[selectedPad].loop;
+
+    // 1. If the selected pad has LOOP enabled in the Sample view, play/loop it independently
+    //    of whether the step sequencer has notes entered or not!
+    if (selectedPadLoops && padHasContent(selectedPad))
+    {
+        const auto& evs = uiPatterns_[activePat].events;
+        const bool alreadyHasStepInPattern = !patternEmpty && std::any_of(evs.begin(), evs.end(), [selectedPad](const rokaj::dsp::SeqEvent& e) {
+            return e.padIndex == selectedPad;
+        });
+        if (!alreadyHasStepInPattern)
+            triggerPadFromUi(selectedPad, 0.95f, 0, false);
+        return;
+    }
+
+    // 2. If the active pattern/song has no programmed notes yet, immediately audition the selected (or first loaded) pad.
     if (!patternEmpty)
         return;
 
-    auto padHasContent = [this](std::size_t padIdx) {
-        const auto s = getPadSampleCopy(padIdx);
-        return (s && !s->empty()) || pluginHost_.getPadInstrumentInfo(padIdx).loaded;
-    };
-
-    std::size_t targetPad = getSelectedPad();
+    std::size_t targetPad = selectedPad;
     if (!padHasContent(targetPad))
     {
         bool found = false;

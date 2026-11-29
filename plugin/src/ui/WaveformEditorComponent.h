@@ -47,6 +47,7 @@ private:
     void setupKnob(juce::Slider& slider, juce::Label& label, const juce::String& title, double minVal, double maxVal, double step, const juce::String& suffix);
     void pushSettingsToProcessor();
     void setZoom(float newZoom, float anchorNormalized);
+    void focusViewOnPadSlice(const rokaj::dsp::PadSettings& s);
     void runAutoChopTransient();
     void showSliceMenu();
     void showColorMenu();
@@ -58,6 +59,7 @@ private:
 
     RokajAudioProcessor& processor_;
     bool suppressCallbacks_ = false;
+    std::size_t lastSyncedPad_ = static_cast<std::size_t>(-1);
     DragHandle activeHandle_ = DragHandle::None;
     float panDragStartX_ = 0.0f;
     float panDragStartView_ = 0.0f;

@@ -371,6 +371,20 @@ void SamplerEngine::triggerPad(std::size_t padIndex, float velocity, int semiton
     if (settings.chokeGroup > 0)
         chokeVoicesInGroup(settings.chokeGroup);
 
+    // Prevent stacking duplicate out-of-sync copies of the same looping pad when re-triggered
+    if (settings.loop)
+    {
+        const float fastRelease = static_cast<float>(1.0 / std::max(1.0, spec_.sampleRate * 0.005));
+        for (auto& existing : voices_)
+        {
+            if (existing.active && existing.padIndex == padIndex && existing.semitoneOffset == semitoneOffset && existing.loop)
+            {
+                existing.stage = EnvStage::Release;
+                existing.releaseDecrement = std::max(existing.releaseDecrement, fastRelease);
+            }
+        }
+    }
+
     Voice* voice = allocateVoice();
     if (voice == nullptr)
         return;

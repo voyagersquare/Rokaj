@@ -118,6 +118,7 @@ WaveformEditorComponent::WaveformEditorComponent(RokajAudioProcessor& processor)
             processor_.applySlicesToPads(processor_.getSelectedPad(), previewSlices_, true);
             previewSlices_.clear();
             applySlicesButton_.setEnabled(false);
+            lastSyncedPad_ = static_cast<std::size_t>(-1); // Re-frame newly sliced pad 1 immediately
             syncFromSelectedPad();
             if (onPadModified)
                 onPadModified();
@@ -211,6 +212,25 @@ void WaveformEditorComponent::setZoom(float newZoom, float anchorNormalized)
     zoom_ = clampedZoom;
     viewStart_ = std::clamp(anchorNormalized - relAnchor * newVisible, 0.0f, std::max(0.0f, 1.0f - newVisible));
     repaint();
+}
+
+void WaveformEditorComponent::focusViewOnPadSlice(const rokaj::dsp::PadSettings& s)
+{
+    const bool isSliced = (s.startNormalized > 0.002f || s.endNormalized < 0.998f);
+    if (!isSliced)
+    {
+        zoom_ = 1.0f;
+        viewStart_ = 0.0f;
+        return;
+    }
+
+    const float sliceSpan = std::max(0.004f, s.endNormalized - s.startNormalized);
+    // Frame the slice with comfortable ~22% context margin on both sides so S and E handles are clearly visible
+    const float desiredVisible = std::clamp(sliceSpan * 1.45f, 1.0f / 16.0f, 1.0f);
+    zoom_ = std::clamp(1.0f / desiredVisible, 1.0f, 16.0f);
+    const float actualVisible = 1.0f / zoom_;
+    const float sliceCenter = 0.5f * (s.startNormalized + s.endNormalized);
+    viewStart_ = std::clamp(sliceCenter - actualVisible * 0.5f, 0.0f, std::max(0.0f, 1.0f - actualVisible));
 }
 
 void WaveformEditorComponent::runAutoChopTransient()
@@ -411,6 +431,19 @@ void WaveformEditorComponent::syncFromSelectedPad()
     const auto sample = processor_.getPadSampleCopy(pad);
     const auto s = processor_.getPadSettingsCopy(pad);
     const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(pad);
+
+    if (pad != lastSyncedPad_)
+    {
+        lastSyncedPad_ = pad;
+        previewSlices_.clear();
+        if (sample && !sample->empty())
+            focusViewOnPadSlice(s);
+        else
+        {
+            zoom_ = 1.0f;
+            viewStart_ = 0.0f;
+        }
+    }
 
     colorButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(s.colourArgb));
 
@@ -772,17 +805,17 @@ void WaveformEditorComponent::resized()
 
     // Mode toggles + Time-Stretch (Beats / Melodic) + Beats + Choke row
     auto toggleRow = area.removeFromTop(26);
-    oneShotButton_.setBounds(toggleRow.removeFromLeft(48));
+    oneShotButton_.setBounds(toggleRow.removeFromLeft(54));
     toggleRow.removeFromLeft(3);
-    loopButton_.setBounds(toggleRow.removeFromLeft(40));
+    loopButton_.setBounds(toggleRow.removeFromLeft(44));
     toggleRow.removeFromLeft(3);
-    reverseButton_.setBounds(toggleRow.removeFromLeft(32));
+    reverseButton_.setBounds(toggleRow.removeFromLeft(36));
     toggleRow.removeFromLeft(4);
-    stretchButton_.setBounds(toggleRow.removeFromLeft(56));
+    stretchButton_.setBounds(toggleRow.removeFromLeft(62));
     toggleRow.removeFromLeft(3);
-    stretchModeCombo_.setBounds(toggleRow.removeFromLeft(74));
+    stretchModeCombo_.setBounds(toggleRow.removeFromLeft(78));
     toggleRow.removeFromLeft(3);
-    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(66));
+    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(74));
     toggleRow.removeFromLeft(3);
     chokeCombo_.setBounds(toggleRow);
 
