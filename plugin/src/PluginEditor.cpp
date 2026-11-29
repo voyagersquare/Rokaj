@@ -210,6 +210,14 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     setupMacroKnob(macroDecaySlider_, macroDecayLabel_, "Decay", 1.0, 3000.0, 1.0, amber);
     setupMacroKnob(macroMasterSlider_, macroMasterLabel_, "Master", -36.0, 6.0, 0.1, whiteHalo);
 
+    macroBassSlider_.setDoubleClickReturnValue(true, 0.0);
+    macroTrebleSlider_.setDoubleClickReturnValue(true, 0.0);
+    macroCutoffSlider_.setDoubleClickReturnValue(true, 0.0);
+    macroDirtSlider_.setDoubleClickReturnValue(true, 0.0);
+    macroAttackSlider_.setDoubleClickReturnValue(true, 2.0);
+    macroDecaySlider_.setDoubleClickReturnValue(true, 15.0);
+    macroMasterSlider_.setDoubleClickReturnValue(true, 0.0);
+
     macroBassSlider_.onValueChange = [this] {
         if (suppressMacroCallbacks_) return;
         const std::size_t pad = processor_.getSelectedPad();
@@ -217,6 +225,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
         s.eqLowDb = static_cast<float>(macroBassSlider_.getValue());
         processor_.updatePadSettings(pad, s);
         mixerView_.syncFromProcessor();
+        repaint(rackSlot1Bounds_);
     };
     macroTrebleSlider_.onValueChange = [this] {
         if (suppressMacroCallbacks_) return;
@@ -225,20 +234,23 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
         s.eqHighDb = static_cast<float>(macroTrebleSlider_.getValue());
         processor_.updatePadSettings(pad, s);
         mixerView_.syncFromProcessor();
+        repaint(rackSlot1Bounds_);
     };
     macroCutoffSlider_.onValueChange = [this] {
         if (suppressMacroCallbacks_) return;
-        auto fx = processor_.getPerformFxCopy();
-        fx.filterAmount = static_cast<float>(macroCutoffSlider_.getValue());
-        processor_.setPerformFx(fx);
-        performView_.syncFromProcessor();
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.filterCutoff = static_cast<float>(macroCutoffSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        repaint(rackSlot1Bounds_);
     };
     macroDirtSlider_.onValueChange = [this] {
         if (suppressMacroCallbacks_) return;
-        auto fx = processor_.getPerformFxCopy();
-        fx.crushAmount = static_cast<float>(macroDirtSlider_.getValue());
-        processor_.setPerformFx(fx);
-        performView_.syncFromProcessor();
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.dirtAmount = static_cast<float>(macroDirtSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        repaint(rackSlot1Bounds_);
     };
     macroAttackSlider_.onValueChange = [this] {
         if (suppressMacroCallbacks_) return;
@@ -352,7 +364,6 @@ void RokajAudioProcessorEditor::syncRackAndMacros()
 
     const std::size_t pad = processor_.getSelectedPad();
     const auto s = processor_.getPadSettingsCopy(pad);
-    const auto fx = processor_.getPerformFxCopy();
 
     rackSoloBtn_.setToggleState(s.solo, juce::dontSendNotification);
     rackMuteBtn_.setToggleState(s.mute, juce::dontSendNotification);
@@ -361,8 +372,8 @@ void RokajAudioProcessorEditor::syncRackAndMacros()
 
     macroBassSlider_.setValue(s.eqLowDb, juce::dontSendNotification);
     macroTrebleSlider_.setValue(s.eqHighDb, juce::dontSendNotification);
-    macroCutoffSlider_.setValue(fx.filterAmount, juce::dontSendNotification);
-    macroDirtSlider_.setValue(fx.crushAmount, juce::dontSendNotification);
+    macroCutoffSlider_.setValue(s.filterCutoff, juce::dontSendNotification);
+    macroDirtSlider_.setValue(s.dirtAmount, juce::dontSendNotification);
     macroAttackSlider_.setValue(s.attackMs, juce::dontSendNotification);
     macroDecaySlider_.setValue(s.releaseMs, juce::dontSendNotification);
     macroMasterSlider_.setValue(processor_.getMasterGainDb(), juce::dontSendNotification);
@@ -470,6 +481,13 @@ void RokajAudioProcessorEditor::timerCallback()
 {
     processor_.collectRetiredSamples();
     processor_.pollRecordingBuffer();
+
+    if (processor_.getSelectedPad() != lastSyncedPad_)
+    {
+        lastSyncedPad_ = processor_.getSelectedPad();
+        syncRackAndMacros();
+        waveformEditor_.syncFromSelectedPad();
+    }
 
     const bool playing = processor_.getEngine().isSequencerPlaying();
     const bool countingIn = processor_.getEngine().isCountingIn();
@@ -622,12 +640,21 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
             + (s.loop ? " · Loop" : "")
             + (s.reverse ? " · Rev" : "")
             + (s.stretchEnabled ? (" · Sync " + juce::String(s.stretchBeats) + "b") : "");
-        const juce::String eqStr = "EQ  L:" + juce::String(s.eqLowDb, 0) + "  M:" + juce::String(s.eqMidDb, 0) + "  H:" + juce::String(s.eqHighDb, 0) + " dB";
+
+        const juce::String fltStr = std::abs(s.filterCutoff) < 0.02f
+            ? "Off"
+            : (s.filterCutoff < 0.0f
+                ? ("LP " + juce::String(static_cast<int>(-s.filterCutoff * 100.0f)) + "%")
+                : ("HP " + juce::String(static_cast<int>(s.filterCutoff * 100.0f)) + "%"));
+        const juce::String eqStr = "Flt " + fltStr + " · Dirt " + juce::String(static_cast<int>(s.dirtAmount * 100.0f))
+            + "% · B:" + juce::String(s.eqLowDb, 0) + " T:" + juce::String(s.eqHighDb, 0);
         const juce::String sendStr = "Cmp " + juce::String(static_cast<int>(s.compAmount * 100.0f)) + "% · Del "
             + juce::String(static_cast<int>(s.delaySend * 100.0f)) + "% · Rev " + juce::String(static_cast<int>(s.reverbSend * 100.0f)) + "%";
 
         drawSubRow(botSteel.getY() + 4.0f, "SM", modeStr, sample != nullptr);
-        drawSubRow(botSteel.getY() + 23.0f, "FX", eqStr, std::abs(s.eqLowDb) > 0.1f || std::abs(s.eqMidDb) > 0.1f || std::abs(s.eqHighDb) > 0.1f);
+        drawSubRow(botSteel.getY() + 23.0f, "FX", eqStr,
+            std::abs(s.filterCutoff) > 0.02f || s.dirtAmount > 0.02f
+            || std::abs(s.eqLowDb) > 0.1f || std::abs(s.eqHighDb) > 0.1f);
         drawSubRow(botSteel.getY() + 42.0f, "FX", sendStr, s.compAmount > 0.02f || s.delaySend > 0.02f || s.reverbSend > 0.02f);
 
         g.setColour(borderDark);

@@ -64,6 +64,13 @@ private:
         }
     };
 
+    struct SvfChannel
+    {
+        float ic1eq = 0.0f;
+        float ic2eq = 0.0f;
+        void reset() noexcept { ic1eq = 0.0f; ic2eq = 0.0f; }
+    };
+
     struct PadStripState
     {
         Biquad lowShelf {};
@@ -75,12 +82,24 @@ private:
         bool coeffsDirty = true;
         float compEnv = 0.0f;
 
+        // Per-pad Cutoff filter & Dirt state
+        SvfChannel svfL {};
+        SvfChannel svfR {};
+        float dirtHoldL = 0.0f;
+        float dirtHoldR = 0.0f;
+        float dirtPhase = 0.0f;
+
         void reset() noexcept
         {
             lowShelf.reset();
             midPeak.reset();
             highShelf.reset();
             compEnv = 0.0f;
+            svfL.reset();
+            svfR.reset();
+            dirtHoldL = 0.0f;
+            dirtHoldR = 0.0f;
+            dirtPhase = 0.0f;
         }
     };
 

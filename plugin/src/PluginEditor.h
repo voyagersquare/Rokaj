@@ -132,6 +132,7 @@ private:
     float meterL_ = 0.0f;
     float meterR_ = 0.0f;
     float meterIn_ = 0.0f;
+    std::size_t lastSyncedPad_ = 0;
 
     std::array<bool, rokaj::dsp::kPadsPerBank> heldKeyPads_ {};
     std::unique_ptr<juce::FileChooser> fileChooser_;

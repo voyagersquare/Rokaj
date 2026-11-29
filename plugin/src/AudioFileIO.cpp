@@ -178,6 +178,8 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
         padObj->setProperty("eqLowDb", static_cast<double>(s.eqLowDb));
         padObj->setProperty("eqMidDb", static_cast<double>(s.eqMidDb));
         padObj->setProperty("eqHighDb", static_cast<double>(s.eqHighDb));
+        padObj->setProperty("filterCutoff", static_cast<double>(s.filterCutoff));
+        padObj->setProperty("dirtAmount", static_cast<double>(s.dirtAmount));
         padObj->setProperty("compAmount", static_cast<double>(s.compAmount));
         padObj->setProperty("delaySend", static_cast<double>(s.delaySend));
         padObj->setProperty("reverbSend", static_cast<double>(s.reverbSend));
@@ -341,6 +343,10 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
                 s.eqMidDb = static_cast<float>(static_cast<double>(obj->getProperty("eqMidDb")));
             if (obj->hasProperty("eqHighDb"))
                 s.eqHighDb = static_cast<float>(static_cast<double>(obj->getProperty("eqHighDb")));
+            if (obj->hasProperty("filterCutoff"))
+                s.filterCutoff = static_cast<float>(static_cast<double>(obj->getProperty("filterCutoff")));
+            if (obj->hasProperty("dirtAmount"))
+                s.dirtAmount = static_cast<float>(static_cast<double>(obj->getProperty("dirtAmount")));
             if (obj->hasProperty("compAmount"))
                 s.compAmount = static_cast<float>(static_cast<double>(obj->getProperty("compAmount")));
             if (obj->hasProperty("delaySend"))

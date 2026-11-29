@@ -561,3 +561,62 @@ TEST_CASE("RokajEngine renders multi-pattern Song Mode offline", "[dsp][engine]"
     REQUIRE(song.left[10] == Approx(0.5f).margin(1e-2f));
     REQUIRE(song.left[96010] == Approx(0.25f).margin(1e-2f));
 }
+
+TEST_CASE("Per-pad Cutoff filter and Dirt are completely isolated between pads", "[dsp][mixer][isolation]")
+{
+    RokajEngine engine;
+    engine.prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 1024, .numChannels = 2 });
+
+    // Load identical 4 kHz sine onto Pad 0 (Kick slot) and Pad 1 (Snare slot)
+    auto sine = makeSineSample(4096, 4000.0, 48000.0);
+    engine.setPadSample(0, sine);
+    engine.setPadSample(1, sine);
+
+    // Heavy LPF Cutoff ONLY on Pad 0; Pad 1 remains completely clean
+    PadSettings pad0 {};
+    pad0.attackMs = 0.0f;
+    pad0.filterCutoff = -0.95f;
+    pad0.dirtAmount = 0.0f;
+    engine.setPadSettingsImmediate(0, pad0);
+
+    PadSettings pad1 {};
+    pad1.attackMs = 0.0f;
+    pad1.filterCutoff = 0.0f;
+    pad1.dirtAmount = 0.0f;
+    engine.setPadSettingsImmediate(1, pad1);
+
+    // Trigger Pad 0 alone: heavy LPF should strongly attenuate the 4 kHz sine
+    REQUIRE(engine.enqueueCommand(EngineCommand { .type = EngineCommand::Type::TriggerPad, .padIndex = 0, .velocity = 0.5f }));
+    std::vector<float> p0L(2048, 0.0f);
+    std::vector<float> p0R(2048, 0.0f);
+    engine.process(nullptr, nullptr, p0L.data(), p0R.data(), p0L.size());
+    const float pad0FilterRms = computeRms(p0L);
+
+    engine.reset();
+
+    // Now engage heavy Dirt ONLY on Pad 0 and verify it distorts Pad 0 cleanly
+    pad0.filterCutoff = 0.0f;
+    pad0.dirtAmount = 0.85f;
+    engine.setPadSettingsImmediate(0, pad0);
+    REQUIRE(engine.enqueueCommand(EngineCommand { .type = EngineCommand::Type::TriggerPad, .padIndex = 0, .velocity = 0.5f }));
+    std::vector<float> p0DirtL(2048, 0.0f);
+    std::vector<float> p0DirtR(2048, 0.0f);
+    engine.process(nullptr, nullptr, p0DirtL.data(), p0DirtR.data(), p0DirtL.size());
+    float maxDirtDiff = 0.0f;
+    for (std::size_t i = 0; i < p0DirtL.size(); ++i)
+        maxDirtDiff = std::max(maxDirtDiff, std::abs(p0DirtL[i] - sine->left[i] * 0.5f));
+
+    engine.reset();
+
+    // Trigger Pad 1 alone: must remain exact clean sine, completely unaffected by Pad 0's Cutoff & Dirt!
+    REQUIRE(engine.enqueueCommand(EngineCommand { .type = EngineCommand::Type::TriggerPad, .padIndex = 1, .velocity = 0.5f }));
+    std::vector<float> p1L(2048, 0.0f);
+    std::vector<float> p1R(2048, 0.0f);
+    engine.process(nullptr, nullptr, p1L.data(), p1R.data(), p1L.size());
+    const float pad1Rms = computeRms(p1L);
+
+    const float dryRms = computeRms(std::vector<float>(sine->left.begin(), sine->left.begin() + 2048)) * 0.5f;
+    REQUIRE(pad0FilterRms < dryRms * 0.25f);
+    REQUIRE(maxDirtDiff > 0.1f);
+    REQUIRE(pad1Rms == Approx(dryRms).margin(1e-3f));
+}

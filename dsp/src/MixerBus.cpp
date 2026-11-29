@@ -208,6 +208,30 @@ void MixerBus::processPadStrip(
     if (eqActive)
         updateStripEq(strip, settings);
 
+    const bool dirtActive = settings.dirtAmount > 0.005f;
+    const float dirtAmt = settings.dirtAmount;
+    const float dirtRateDiv = 1.0f + dirtAmt * dirtAmt * 18.0f;
+    const float dirtLevels = std::pow(2.0f, 16.0f - dirtAmt * 12.0f) * 0.5f;
+    const float dirtDrive = 1.0f + dirtAmt * 2.2f;
+
+    const bool filterActive = std::abs(settings.filterCutoff) > 0.01f;
+    const bool isLowPass = settings.filterCutoff < 0.0f;
+    const float filterMag = std::abs(settings.filterCutoff);
+    float svfA1 = 0.0f, svfA2 = 0.0f, svfA3 = 0.0f, svfK = 1.6f, filterBlend = 0.0f;
+    if (filterActive)
+    {
+        const double cutoff = isLowPass
+            ? 18000.0 * std::pow(160.0 / 18000.0, static_cast<double>(filterMag))
+            : 30.0 * std::pow(9000.0 / 30.0, static_cast<double>(filterMag));
+        const double clampedCutoff = std::clamp(cutoff, 25.0, spec_.sampleRate * 0.45);
+        const float g = static_cast<float>(std::tan(std::numbers::pi * clampedCutoff / spec_.sampleRate));
+        svfK = 1.55f; // Musical slight resonance
+        svfA1 = 1.0f / (1.0f + g * (g + svfK));
+        svfA2 = g * svfA1;
+        svfA3 = g * svfA2;
+        filterBlend = std::clamp((filterMag - 0.01f) / 0.08f, 0.0f, 1.0f);
+    }
+
     const bool compActive = settings.compAmount > 0.01f;
     const float compThreshDb = -24.0f * settings.compAmount;
     const float compRatio = 1.0f + settings.compAmount * 5.0f; // up to 6:1
@@ -221,6 +245,39 @@ void MixerBus::processPadStrip(
     {
         float l = padL[i];
         float r = padR[i];
+
+        if (dirtActive)
+        {
+            strip.dirtPhase += 1.0f;
+            if (strip.dirtPhase >= dirtRateDiv)
+            {
+                strip.dirtPhase -= dirtRateDiv;
+                strip.dirtHoldL = l;
+                strip.dirtHoldR = r;
+            }
+            const float qL = std::round(strip.dirtHoldL * dirtLevels) / dirtLevels;
+            const float qR = std::round(strip.dirtHoldR * dirtLevels) / dirtLevels;
+            const float satL = std::tanh(qL * dirtDrive);
+            const float satR = std::tanh(qR * dirtDrive);
+            l = l + (satL - l) * dirtAmt;
+            r = r + (satR - r) * dirtAmt;
+        }
+
+        if (filterActive)
+        {
+            auto stepSvf = [&](float in, SvfChannel& st) noexcept -> float {
+                const float v3 = in - st.ic2eq;
+                const float v1 = svfA1 * st.ic1eq + svfA2 * v3;
+                const float v2 = st.ic2eq + svfA2 * st.ic1eq + svfA3 * v3;
+                st.ic1eq = 2.0f * v1 - st.ic1eq;
+                st.ic2eq = 2.0f * v2 - st.ic2eq;
+                return isLowPass ? v2 : (in - svfK * v1 - v2);
+            };
+            const float fl = stepSvf(l, strip.svfL);
+            const float fr = stepSvf(r, strip.svfR);
+            l = l + (fl - l) * filterBlend;
+            r = r + (fr - r) * filterBlend;
+        }
 
         if (eqActive)
         {

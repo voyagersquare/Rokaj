@@ -74,9 +74,11 @@ struct PadSettings
     int stretchBeats = 4;          // 1, 2, 4, 8, 16 beats
 
     // Mixer & Per-Pad FX
-    float eqLowDb = 0.0f;          // [-12.0, +12.0]
+    float eqLowDb = 0.0f;          // [-12.0, +12.0] (Bass)
     float eqMidDb = 0.0f;          // [-12.0, +12.0]
-    float eqHighDb = 0.0f;         // [-12.0, +12.0]
+    float eqHighDb = 0.0f;         // [-12.0, +12.0] (Treble)
+    float filterCutoff = 0.0f;     // [-1.0, +1.0] (LPF <-> Neutral <-> HPF per pad)
+    float dirtAmount = 0.0f;       // [0.0, 1.0] (Lo-Fi bitcrush + warm overdrive per pad)
     float compAmount = 0.0f;       // [0.0, 1.0]
     float delaySend = 0.0f;        // [0.0, 1.0]
     float reverbSend = 0.0f;       // [0.0, 1.0]
@@ -97,6 +99,8 @@ struct PadSettings
         eqLowDb = std::clamp(eqLowDb, -12.0f, 12.0f);
         eqMidDb = std::clamp(eqMidDb, -12.0f, 12.0f);
         eqHighDb = std::clamp(eqHighDb, -12.0f, 12.0f);
+        filterCutoff = std::clamp(filterCutoff, -1.0f, 1.0f);
+        dirtAmount = std::clamp(dirtAmount, 0.0f, 1.0f);
         compAmount = std::clamp(compAmount, 0.0f, 1.0f);
         delaySend = std::clamp(delaySend, 0.0f, 1.0f);
         reverbSend = std::clamp(reverbSend, 0.0f, 1.0f);
