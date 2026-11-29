@@ -65,6 +65,9 @@ public:
     [[nodiscard]] std::optional<juce::PluginDescription> findPluginByIdentifier(const juce::String& id) const;
 
     std::function<void()> onPluginListChanged;
+    std::function<void(std::size_t localPadIndex, bool isKeyDown)> onPluginWindowPadKey;
+    std::function<void()> onPluginWindowPlayToggle;
+    bool handlePluginWindowVirtualKey(unsigned int vkCode, bool isKeyUp, bool wasDown);
 
     // Per-Pad 4 FX Insert Slots API (message thread)
     bool loadBuiltInFxToSlot(std::size_t padIndex, std::size_t slotIndex, rokaj::dsp::BuiltInFxType type, float mix = 0.6f);
@@ -135,12 +138,16 @@ private:
     void refreshPadActiveFlag(std::size_t padIndex);
     void closeEditorWindowForKey(const juce::String& key);
     void openEditorWindowForInstance(const juce::String& key, const juce::String& title, const std::shared_ptr<juce::AudioPluginInstance>& instance);
+    void installKeyboardHookIfNeeded();
+    void uninstallKeyboardHook();
 
     double sampleRate_ = 48000.0;
     int maxBlockSize_ = 512;
     double bpm_ = 120.0;
 
     std::shared_ptr<bool> aliveToken_ { std::make_shared<bool>(true) };
+    void* keyboardHookHandle_ = nullptr;
+    std::array<bool, rokaj::dsp::kPadsPerBank> pluginWindowHeldKeys_ {};
 
     juce::AudioPluginFormatManager formatManager_;
     mutable juce::CriticalSection knownPluginsLock_;

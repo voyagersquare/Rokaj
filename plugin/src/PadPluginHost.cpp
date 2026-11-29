@@ -2,13 +2,51 @@
 #include "FavoritesManager.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+
+#if JUCE_WINDOWS
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#endif
 
 namespace rokaj::host
 {
 
 namespace
 {
+constexpr std::array<unsigned int, 16> kPadVirtualKeys {
+    '1', '2', '3', '4',
+    'Q', 'W', 'E', 'R',
+    'A', 'S', 'D', 'F',
+    'Z', 'X', 'C', 'V'
+};
+
+#if JUCE_WINDOWS
+PadPluginHost* gActiveKeyboardHookHost = nullptr;
+HHOOK gActiveKeyboardHook = nullptr;
+
+LRESULT CALLBACK rokajPluginWindowKeyboardHookProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    if (nCode == HC_ACTION && gActiveKeyboardHookHost != nullptr)
+    {
+        const auto flags = static_cast<std::uintptr_t>(lParam);
+        const bool isKeyUp = (flags & (std::uintptr_t { 1 } << 31)) != 0;
+        const bool wasDown = (flags & (std::uintptr_t { 1 } << 30)) != 0;
+
+        if (gActiveKeyboardHookHost->handlePluginWindowVirtualKey(static_cast<unsigned int>(wParam), isKeyUp, wasDown))
+            return 1;
+    }
+    return CallNextHookEx(gActiveKeyboardHook, nCode, wParam, lParam);
+}
+#endif
+
 void collectVst3Candidates(
     const juce::File& root,
     juce::StringArray& outPaths,
@@ -351,6 +389,7 @@ void PadPluginHost::setBpm(double bpm) noexcept
 void PadPluginHost::closeAllPluginWindows()
 {
     editorWindows_.clear();
+    uninstallKeyboardHook();
 }
 
 void PadPluginHost::collectRetiredPlugins()
@@ -540,6 +579,127 @@ void PadPluginHost::refreshPadActiveFlag(std::size_t padIndex)
     pad.hasActiveProcessing.store(active, std::memory_order_release);
 }
 
+void PadPluginHost::installKeyboardHookIfNeeded()
+{
+#if JUCE_WINDOWS
+    if (keyboardHookHandle_ != nullptr)
+        return;
+
+    gActiveKeyboardHookHost = this;
+    HHOOK hook = SetWindowsHookExW(WH_KEYBOARD, &rokajPluginWindowKeyboardHookProc, nullptr, GetCurrentThreadId());
+    if (hook != nullptr)
+    {
+        gActiveKeyboardHook = hook;
+        keyboardHookHandle_ = static_cast<void*>(hook);
+    }
+    else
+    {
+        gActiveKeyboardHookHost = nullptr;
+    }
+#endif
+}
+
+void PadPluginHost::uninstallKeyboardHook()
+{
+#if JUCE_WINDOWS
+    if (keyboardHookHandle_ != nullptr)
+    {
+        UnhookWindowsHookEx(static_cast<HHOOK>(keyboardHookHandle_));
+        if (gActiveKeyboardHook == static_cast<HHOOK>(keyboardHookHandle_))
+            gActiveKeyboardHook = nullptr;
+        if (gActiveKeyboardHookHost == this)
+            gActiveKeyboardHookHost = nullptr;
+        keyboardHookHandle_ = nullptr;
+    }
+    pluginWindowHeldKeys_.fill(false);
+#endif
+}
+
+bool PadPluginHost::handlePluginWindowVirtualKey(unsigned int vkCode, bool isKeyUp, bool wasDown)
+{
+#if JUCE_WINDOWS
+    if (editorWindows_.empty())
+        return false;
+
+    const HWND fg = GetForegroundWindow();
+    if (fg == nullptr)
+        return false;
+
+    bool pluginWindowActive = false;
+    for (const auto& entry : editorWindows_)
+    {
+        if (entry.window && entry.window->isVisible())
+        {
+            if (auto* peer = entry.window->getPeer())
+            {
+                const auto hwnd = static_cast<HWND>(peer->getNativeHandle());
+                if (hwnd != nullptr && (hwnd == fg || IsChild(hwnd, fg)))
+                {
+                    pluginWindowActive = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!pluginWindowActive)
+        return false;
+
+    // Never intercept if the user is typing in a text field (e.g., preset name or JUCE TextEditor)
+    if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+        return false;
+
+    if (const HWND focused = GetFocus())
+    {
+        wchar_t className[64] {};
+        if (GetClassNameW(focused, className, 64) > 0)
+        {
+            if (juce::String(className).containsIgnoreCase("edit"))
+                return false;
+        }
+    }
+
+    // Do not steal Ctrl/Alt shortcuts (Ctrl+C, Alt+F4, etc.)
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 || (GetKeyState(VK_MENU) & 0x8000) != 0)
+        return false;
+
+    // Spacebar toggles Play/Stop while tweaking VST3 settings
+    if (vkCode == VK_SPACE)
+    {
+        if (!isKeyUp && !wasDown && onPluginWindowPlayToggle)
+            onPluginWindowPlayToggle();
+        return true;
+    }
+
+    // Forward all 16 pad trigger shortcuts (1-4, Q-R, A-F, Z-V) without stealing focus from the VST3 GUI
+    for (std::size_t i = 0; i < kPadVirtualKeys.size(); ++i)
+    {
+        if (vkCode == kPadVirtualKeys[i])
+        {
+            if (!isKeyUp)
+            {
+                if (!wasDown)
+                {
+                    pluginWindowHeldKeys_[i] = true;
+                    if (onPluginWindowPadKey)
+                        onPluginWindowPadKey(i, true);
+                }
+            }
+            else
+            {
+                pluginWindowHeldKeys_[i] = false;
+                if (onPluginWindowPadKey)
+                    onPluginWindowPadKey(i, false);
+            }
+            return true;
+        }
+    }
+    return false;
+#else
+    juce::ignoreUnused(vkCode, isKeyUp, wasDown);
+    return false;
+#endif
+}
+
 void PadPluginHost::closeEditorWindowForKey(const juce::String& key)
 {
     editorWindows_.erase(
@@ -547,6 +707,9 @@ void PadPluginHost::closeEditorWindowForKey(const juce::String& key)
             return e.key == key;
         }),
         editorWindows_.end());
+
+    if (editorWindows_.empty())
+        uninstallKeyboardHook();
 }
 
 void PadPluginHost::openEditorWindowForInstance(
@@ -563,6 +726,7 @@ void PadPluginHost::openEditorWindowForInstance(
         {
             entry.window->setVisible(true);
             entry.window->toFront(true);
+            installKeyboardHookIfNeeded();
             return;
         }
     }
@@ -582,6 +746,7 @@ void PadPluginHost::openEditorWindowForInstance(
         });
     });
     editorWindows_.push_back(EditorWindowEntry { .key = key, .window = std::move(win) });
+    installKeyboardHookIfNeeded();
 }
 
 bool PadPluginHost::loadBuiltInFxToSlot(std::size_t padIndex, std::size_t slotIndex, rokaj::dsp::BuiltInFxType type, float mix)

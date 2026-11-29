@@ -14,6 +14,23 @@ RokajAudioProcessor::RokajAudioProcessor()
 
     retiredSamples_.reserve(32);
     loadDemoKit();
+
+    pluginHost_.onPluginWindowPadKey = [this](std::size_t localPadIndex, bool isKeyDown) {
+        const std::size_t padIdx = getActiveBank() * rokaj::dsp::kPadsPerBank + localPadIndex;
+        if (isKeyDown)
+        {
+            setSelectedPad(padIdx);
+            triggerPadFromUi(padIdx, 0.95f, 0, false);
+        }
+        else
+        {
+            releasePadFromUi(padIdx, 0);
+        }
+    };
+
+    pluginHost_.onPluginWindowPlayToggle = [this] {
+        setSequencerPlaying(!engine_.isSequencerPlaying());
+    };
 }
 
 const juce::String RokajAudioProcessor::getName() const { return JucePlugin_Name; }
