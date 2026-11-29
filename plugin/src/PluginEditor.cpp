@@ -184,11 +184,12 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     saveButton_.onClick = [this] { openSaveProjectDialog(); };
     loadButton_.onClick = [this] { openLoadProjectDialog(); };
     exportButton_.onClick = [this] { showExportMenu(); };
-    demoKitButton_.onClick = [this] {
-        processor_.loadDemoKit();
+    newProjectButton_.setTooltip("Start a clean empty project");
+    newProjectButton_.onClick = [this] {
+        processor_.resetNewProject();
         refreshAllViews();
     };
-    for (auto* btn : { &saveButton_, &loadButton_, &exportButton_, &demoKitButton_ })
+    for (auto* btn : { &saveButton_, &loadButton_, &exportButton_, &newProjectButton_ })
         addAndMakeVisible(*btn);
 
     chromaticToggle_.setClickingTogglesState(true);
@@ -883,7 +884,7 @@ void RokajAudioProcessorEditor::resized()
         pRow.removeFromLeft(4);
         exportButton_.setBounds(pRow.removeFromLeft(pBtnW));
         pRow.removeFromLeft(4);
-        demoKitButton_.setBounds(pRow);
+        newProjectButton_.setBounds(pRow);
     }
 
     leftBay.removeFromTop(8);

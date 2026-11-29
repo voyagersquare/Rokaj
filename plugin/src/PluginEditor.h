@@ -84,7 +84,7 @@ private:
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton loadButton_ { "Load" };
     juce::TextButton exportButton_ { "Export" };
-    juce::TextButton demoKitButton_ { "Demo" };
+    juce::TextButton newProjectButton_ { "New" };
 
     // Left Rack Bottom: MIDI Keys mode toggle
     juce::TextButton chromaticToggle_ { "MIDI -> KEYS" };

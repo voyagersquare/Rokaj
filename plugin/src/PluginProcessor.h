@@ -131,6 +131,7 @@ public:
     bool exportActivePatternWav(const juce::File& file) const;
     bool exportSongWav(const juce::File& file) const;
     bool exportSelectedPadWav(const juce::File& file) const;
+    void resetNewProject();
     void loadDemoKit();
 
     bool previewAudioFile(const juce::File& file);
@@ -187,7 +188,7 @@ private:
     float uiMasterGainDb_ = 0.0f;
 
     bool uiSongMode_ = false;
-    std::vector<std::size_t> uiSongChain_ { 0, 0, 1 };
+    std::vector<std::size_t> uiSongChain_ { 0 };
 
     // Multi-level Undo/Redo history for sequencer patterns
     static constexpr std::size_t kMaxUndoDepth = 50;

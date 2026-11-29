@@ -13,7 +13,6 @@ RokajAudioProcessor::RokajAudioProcessor()
         uiPadSettings_[i].colourArgb = rokaj::dsp::kDefaultPadPalette[i % rokaj::dsp::kDefaultPadPalette.size()];
 
     retiredSamples_.reserve(32);
-    loadDemoKit();
 
     pluginHost_.onPluginWindowPadKey = [this](std::size_t localPadIndex, bool isKeyDown) {
         const std::size_t padIdx = getActiveBank() * rokaj::dsp::kPadsPerBank + localPadIndex;
@@ -1202,6 +1201,47 @@ bool RokajAudioProcessor::exportSelectedPadWav(const juce::File& file) const
     }
 
     return rokaj::io::AudioFileIO::exportWavFile(file, trimmed);
+}
+
+void RokajAudioProcessor::resetNewProject()
+{
+    setSequencerPlaying(false);
+    setSequencerRecording(false);
+    stopAllVoices();
+    pluginHost_.closeAllPluginWindows();
+
+    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+    {
+        uiPadSamples_[i].reset();
+        uiPadSettings_[i] = rokaj::dsp::PadSettings {};
+        uiPadSettings_[i].colourArgb = rokaj::dsp::kDefaultPadPalette[i % rokaj::dsp::kDefaultPadPalette.size()];
+        updatePadSettings(i, uiPadSettings_[i]);
+        syncSampleToEngine(i);
+
+        pluginHost_.clearPadInstrument(i);
+        for (std::size_t s = 0; s < rokaj::dsp::kFxSlotsPerPad; ++s)
+            pluginHost_.clearFxSlot(i, s);
+    }
+
+    for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
+    {
+        uiPatterns_[p] = rokaj::dsp::Pattern {};
+        syncPatternToEngine(p);
+    }
+
+    undoStack_.clear();
+    redoStack_.clear();
+    uiSongChain_ = { 0 };
+    syncSongChainToEngine();
+    setSongModeEnabled(false);
+    setActivePattern(0);
+    setActiveBank(0);
+    setSelectedPad(0);
+    setBpm(120.0);
+    setSwing(0.0f);
+    setMasterGainDb(0.0f);
+    setPerformFx(rokaj::dsp::PerformFxParams { .bpm = 120.0 });
+    setSendBusParams(rokaj::dsp::SendBusParams { .bpm = 120.0 });
 }
 
 void RokajAudioProcessor::loadDemoKit()
