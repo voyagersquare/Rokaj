@@ -11,10 +11,12 @@
 namespace rokaj::ui
 {
 
-class SequencerViewComponent final : public juce::Component
+class SequencerViewComponent final : public juce::Component,
+                                     private juce::ScrollBar::Listener
 {
 public:
     explicit SequencerViewComponent(RokajAudioProcessor& processor);
+    ~SequencerViewComponent() override;
 
     std::function<void()> onPatternModified;
 
@@ -29,20 +31,29 @@ public:
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
     bool keyPressed(const juce::KeyPress& key) override;
 
 private:
     static constexpr int kStepsPerBar = 16;
+    static constexpr int kVisibleSteps = 16;
 
+    void scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) override;
+    void updateScrollBarMetrics();
+    void setScrollOffsetSteps(double newOffset);
+    void updatePageLabel();
+
+    [[nodiscard]] int getTotalSteps() const noexcept;
     [[nodiscard]] juce::Rectangle<float> getSongChipBounds(std::size_t idx) const noexcept;
     [[nodiscard]] juce::Rectangle<float> getMarqueeRect() const noexcept;
     [[nodiscard]] bool isStepSelected(std::size_t padIdx, double beatPos) const noexcept;
     void updateSelectionFromMarquee();
 
     RokajAudioProcessor& processor_;
-    int visibleBarPage_ = 0;
+    double scrollOffsetSteps_ = 0.0; // Continuous horizontal scroll offset in 16th-note steps
     juce::Rectangle<int> gridBounds_;
     juce::Rectangle<int> songChainArea_;
+    juce::ScrollBar horizontalScrollBar_ { false };
 
     // Vertical velocity drag state
     bool draggingVelocity_ = false;
