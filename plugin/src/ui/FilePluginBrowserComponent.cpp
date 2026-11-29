@@ -698,23 +698,39 @@ void FilePluginBrowserComponent::showFolderMenu()
 
 void FilePluginBrowserComponent::openCustomPluginFolderScan()
 {
-    fileChooser_ = std::make_unique<juce::FileChooser>(
-        "Select Custom VST3 Plugin Folder",
-        juce::File::getSpecialLocation(juce::File::globalApplicationsDirectory));
+    juce::PopupMenu menu;
+    menu.addItem(1, "Scan Custom VST3 Folder...");
+    menu.addSeparator();
+    menu.addItem(2, "Clear Plugin Cache & Rescan All");
 
-    fileChooser_->launchAsync(
-        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-        [this](const juce::FileChooser& chooser) {
-            const auto dir = chooser.getResult();
-            if (dir.isDirectory())
-            {
-                juce::FileSearchPath extra;
-                extra.add(dir);
-                scanBtn_.setButtonText("Stop");
-                processor_.getPluginHost().startScan(extra);
-                rebuildEntries();
-            }
-        });
+    menu.showMenuAsync(juce::PopupMenu::Options {}.withTargetComponent(&addScanDirBtn_), [this](int choice) {
+        if (choice == 1)
+        {
+            fileChooser_ = std::make_unique<juce::FileChooser>(
+                "Select Custom VST3 Plugin Folder",
+                juce::File::getSpecialLocation(juce::File::globalApplicationsDirectory));
+
+            fileChooser_->launchAsync(
+                juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                [this](const juce::FileChooser& chooser) {
+                    const auto dir = chooser.getResult();
+                    if (dir.isDirectory())
+                    {
+                        juce::FileSearchPath customOnly;
+                        customOnly.add(dir);
+                        scanBtn_.setButtonText("Stop");
+                        processor_.getPluginHost().startScan(customOnly, false);
+                        rebuildEntries();
+                    }
+                });
+        }
+        else if (choice == 2)
+        {
+            scanBtn_.setButtonText("Stop");
+            processor_.getPluginHost().startScan({}, true);
+            rebuildEntries();
+        }
+    });
 }
 
 void FilePluginBrowserComponent::paint(juce::Graphics& g)

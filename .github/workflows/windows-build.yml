@@ -62,8 +62,14 @@ jobs:
             throw "Expected portable executable not found at $standalonePath"
           }
 
+          $scannerFile = Get-ChildItem -Path "build/plugin" -Recurse -Filter "RokajScanner.exe" | Select-Object -First 1
+          if (-not $scannerFile) {
+            throw "Expected out-of-process scanner helper RokajScanner.exe not found under build/plugin"
+          }
+
           New-Item -ItemType Directory -Force -Path "dist/portable" | Out-Null
           Copy-Item -Force $standalonePath "dist/portable/Rokaj.exe"
+          Copy-Item -Force $scannerFile.FullName "dist/portable/RokajScanner.exe"
 
           Write-Host "Staged portable artifact:"
           Get-ChildItem -Recurse "dist/portable" | Select-Object FullName, Length

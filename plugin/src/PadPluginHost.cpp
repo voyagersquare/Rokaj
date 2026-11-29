@@ -7,6 +7,47 @@
 namespace rokaj::host
 {
 
+namespace
+{
+void collectVst3Candidates(
+    const juce::File& root,
+    juce::StringArray& outPaths,
+    const juce::Thread& worker,
+    int depth = 0)
+{
+    if (worker.threadShouldExit() || depth > 10 || !root.exists())
+        return;
+
+    if (root.getFileExtension().equalsIgnoreCase(".vst3"))
+    {
+        outPaths.addIfNotAlreadyThere(root.getFullPathName());
+        return;
+    }
+
+    if (!root.isDirectory())
+        return;
+
+    for (const auto& entry : juce::RangedDirectoryIterator(root, false, "*", juce::File::findFilesAndDirectories))
+    {
+        if (worker.threadShouldExit())
+            return;
+
+        const auto child = entry.getFile();
+        if (child.getFileName().startsWithChar('.'))
+            continue;
+
+        if (child.getFileExtension().equalsIgnoreCase(".vst3"))
+        {
+            outPaths.addIfNotAlreadyThere(child.getFullPathName());
+        }
+        else if (child.isDirectory() && !child.isSymbolicLink())
+        {
+            collectVst3Candidates(child, outPaths, worker, depth + 1);
+        }
+    }
+}
+} // namespace
+
 class PadPluginHost::PluginEditorWindow final : public juce::DocumentWindow
 {
 public:
@@ -33,15 +74,220 @@ private:
     std::function<void()> onClose_;
 };
 
+class PadPluginHost::ScanWorkerThread final : public juce::Thread
+{
+public:
+    ScanWorkerThread(PadPluginHost& owner, juce::FileSearchPath searchPaths)
+        : Thread("RokajVst3Scanner")
+        , owner_(owner)
+        , searchPaths_(std::move(searchPaths))
+    {
+    }
+
+    void run() override
+    {
+        const auto appDir = rokaj::io::FavoritesManager::getAppDataDirectory();
+        const auto jobFile = appDir.getChildFile("scan_job.txt");
+        const auto outXmlFile = appDir.getChildFile("scan_result.xml");
+
+        const auto exeFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+#if JUCE_WINDOWS
+        const auto scannerExe = exeFile.getSiblingFile("RokajScanner.exe");
+#else
+        const auto scannerExe = exeFile.getSiblingFile("RokajScanner");
+#endif
+
+        if (!scannerExe.existsAsFile())
+        {
+            {
+                const juce::ScopedLock lock(owner_.knownPluginsLock_);
+                owner_.scanStatus_ = "RokajScanner.exe not found next to Rokaj.exe";
+            }
+            owner_.scanning_.store(false, std::memory_order_release);
+            owner_.notifyPluginListChangedAsync();
+            return;
+        }
+
+        // Step 1: Pure filesystem discovery of .vst3 files/bundles (never loads any DLL in-process)
+        {
+            const juce::ScopedLock lock(owner_.knownPluginsLock_);
+            owner_.scanStatus_ = "Searching VST3 folders...";
+        }
+        owner_.notifyPluginListChangedAsync();
+
+        juce::StringArray allCandidates;
+        for (int i = 0; i < searchPaths_.getNumPaths() && !threadShouldExit(); ++i)
+            collectVst3Candidates(searchPaths_[i], allCandidates, *this, 0);
+
+        // Filter out already-known and previously crashed/blacklisted files
+        juce::StringArray pending;
+        {
+            const juce::ScopedLock lock(owner_.knownPluginsLock_);
+            const auto existingTypes = owner_.knownPlugins_.getTypes();
+            for (const auto& path : allCandidates)
+            {
+                if (owner_.blacklistedFiles_.contains(path, true))
+                    continue;
+
+                bool alreadyKnown = false;
+                for (const auto& desc : existingTypes)
+                {
+                    if (desc.fileOrIdentifier.equalsIgnoreCase(path))
+                    {
+                        alreadyKnown = true;
+                        break;
+                    }
+                }
+                if (!alreadyKnown)
+                    pending.add(path);
+            }
+        }
+
+        if (pending.isEmpty())
+        {
+            const int totalKnown = owner_.getKnownPlugins().size();
+            {
+                const juce::ScopedLock lock(owner_.knownPluginsLock_);
+                owner_.scanStatus_ = allCandidates.isEmpty()
+                    ? "No .vst3 files found in selected folders"
+                    : ("Up to date (" + juce::String(totalKnown) + " VST3 plugins)");
+            }
+            owner_.scanning_.store(false, std::memory_order_release);
+            owner_.notifyPluginListChangedAsync();
+            return;
+        }
+
+        int addedCount = 0;
+        int skippedCount = 0;
+        const int totalPending = pending.size();
+
+        // Step 2: Probe each .vst3 plugin inside isolated child process RokajScanner.exe
+        for (int i = 0; i < totalPending && !threadShouldExit(); ++i)
+        {
+            const juce::String& pluginPath = pending[i];
+            const juce::String shortName = juce::File(pluginPath).getFileName();
+
+            {
+                const juce::ScopedLock lock(owner_.knownPluginsLock_);
+                owner_.scanStatus_ = "Scanning " + juce::String(i + 1) + "/" + juce::String(totalPending) + ": " + shortName;
+            }
+            owner_.notifyPluginListChangedAsync();
+
+            (void) outXmlFile.deleteFile();
+            (void) jobFile.replaceWithText(pluginPath + "\n" + outXmlFile.getFullPathName() + "\n");
+
+            juce::ChildProcess child;
+            const juce::StringArray cmd { scannerExe.getFullPathName(), jobFile.getFullPathName() };
+            bool launched = child.start(cmd, 0);
+            bool succeeded = false;
+
+            if (launched)
+            {
+                constexpr int kTimeoutMs = 12000;
+                constexpr int kSliceMs = 40;
+                int waitedMs = 0;
+
+                while (child.isRunning() && waitedMs < kTimeoutMs)
+                {
+                    if (threadShouldExit())
+                    {
+                        child.kill();
+                        break;
+                    }
+                    juce::Thread::sleep(kSliceMs);
+                    waitedMs += kSliceMs;
+                }
+
+                if (threadShouldExit())
+                    break;
+
+                if (child.isRunning())
+                {
+                    // Plugin hung / timed out — kill ONLY the child worker and blacklist it
+                    child.kill();
+                    succeeded = false;
+                }
+                else if (child.getExitCode() == 0 && outXmlFile.existsAsFile())
+                {
+                    if (const auto xml = juce::parseXML(outXmlFile))
+                    {
+                        int foundInThisFile = 0;
+                        {
+                            const juce::ScopedLock lock(owner_.knownPluginsLock_);
+                            for (const auto* childXml : xml->getChildIterator())
+                            {
+                                juce::PluginDescription desc;
+                                if (desc.loadFromXml(*childXml))
+                                {
+                                    owner_.knownPlugins_.addType(desc);
+                                    ++foundInThisFile;
+                                    ++addedCount;
+                                }
+                            }
+                        }
+
+                        if (foundInThisFile > 0)
+                        {
+                            owner_.saveKnownPluginsToDisk();
+                            owner_.notifyPluginListChangedAsync();
+                        }
+                        succeeded = true;
+                    }
+                }
+            }
+
+            if (!succeeded && !threadShouldExit())
+            {
+                ++skippedCount;
+                {
+                    const juce::ScopedLock lock(owner_.knownPluginsLock_);
+                    owner_.blacklistedFiles_.addIfNotAlreadyThere(pluginPath);
+                }
+                owner_.saveBlacklistToDisk();
+            }
+        }
+
+        (void) jobFile.deleteFile();
+        (void) outXmlFile.deleteFile();
+        owner_.saveKnownPluginsToDisk();
+
+        const int totalKnown = owner_.getKnownPlugins().size();
+        {
+            const juce::ScopedLock lock(owner_.knownPluginsLock_);
+            if (threadShouldExit())
+            {
+                owner_.scanStatus_ = "Scan stopped (" + juce::String(totalKnown) + " VST3 ready)";
+            }
+            else if (skippedCount > 0)
+            {
+                owner_.scanStatus_ = "Found " + juce::String(totalKnown) + " VST3 (" + juce::String(skippedCount) + " skipped)";
+            }
+            else
+            {
+                owner_.scanStatus_ = "Found " + juce::String(totalKnown) + " VST3 plugins";
+            }
+        }
+
+        owner_.scanning_.store(false, std::memory_order_release);
+        owner_.notifyPluginListChangedAsync();
+    }
+
+private:
+    PadPluginHost& owner_;
+    juce::FileSearchPath searchPaths_;
+};
+
 PadPluginHost::PadPluginHost()
 {
     juce::addDefaultFormatsToManager(formatManager_);
     loadKnownPluginsFromDisk();
+    loadBlacklistFromDisk();
     pluginScratchBuffer_.setSize(16, 2048, false, true, false);
 }
 
 PadPluginHost::~PadPluginHost()
 {
+    *aliveToken_ = false;
     stopScan();
     closeAllPluginWindows();
     for (auto& pad : pads_)
@@ -52,6 +298,18 @@ PadPluginHost::~PadPluginHost()
             slot.vst.reset();
     }
     collectRetiredPlugins();
+}
+
+void PadPluginHost::notifyPluginListChangedAsync()
+{
+    std::weak_ptr<bool> weakAlive = aliveToken_;
+    juce::MessageManager::callAsync([this, weakAlive] {
+        if (auto token = weakAlive.lock())
+        {
+            if (*token && onPluginListChanged)
+                onPluginListChanged();
+        }
+    });
 }
 
 void PadPluginHost::prepare(double sampleRate, int maxBlockSize)
@@ -112,100 +370,147 @@ void PadPluginHost::loadKnownPluginsFromDisk()
         return;
 
     if (const auto xml = juce::parseXML(file))
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
         knownPlugins_.recreateFromXml(*xml);
+    }
 }
 
 void PadPluginHost::saveKnownPluginsToDisk() const
 {
-    const auto file = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("known_plugins.xml");
-    if (const auto xml = knownPlugins_.createXml())
+    std::unique_ptr<juce::XmlElement> xml;
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        xml = knownPlugins_.createXml();
+    }
+
+    if (xml)
+    {
+        const auto file = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("known_plugins.xml");
         (void) xml->writeTo(file);
+    }
 }
 
-void PadPluginHost::startScan(const juce::FileSearchPath& extraPaths)
+void PadPluginHost::loadBlacklistFromDisk()
 {
-    stopScan();
-    if (formatManager_.getNumFormats() == 0)
+    const auto file = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("plugin_blacklist.txt");
+    if (!file.existsAsFile())
         return;
 
-    scanFormatIndex_ = 0;
-    auto* fmt = formatManager_.getFormat(scanFormatIndex_);
-    scanSearchPath_ = fmt->getDefaultLocationsToSearch();
-    for (int i = 0; i < extraPaths.getNumPaths(); ++i)
-        scanSearchPath_.addIfNotAlreadyThere(extraPaths[i]);
+    juce::StringArray lines;
+    file.readLines(lines);
+    lines.removeEmptyStrings(true);
+    const juce::ScopedLock lock(knownPluginsLock_);
+    blacklistedFiles_ = std::move(lines);
+}
 
-    const auto deadMansPedal = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("scan_crash_guard.txt");
-    scanner_ = std::make_unique<juce::PluginDirectoryScanner>(
-        knownPlugins_,
-        *fmt,
-        scanSearchPath_,
-        true,
-        deadMansPedal,
-        true);
+void PadPluginHost::saveBlacklistToDisk() const
+{
+    juce::String text;
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        text = blacklistedFiles_.joinIntoString("\n");
+    }
+    const auto file = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("plugin_blacklist.txt");
+    (void) file.replaceWithText(text);
+}
 
-    scanStatus_ = "Scanning VST3 plugins...";
-    startTimer(15);
+void PadPluginHost::clearPluginCacheAndBlacklist()
+{
+    stopScan();
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        knownPlugins_.clear();
+        blacklistedFiles_.clear();
+        scanStatus_.clear();
+    }
+    const auto appDir = rokaj::io::FavoritesManager::getAppDataDirectory();
+    (void) appDir.getChildFile("known_plugins.xml").deleteFile();
+    (void) appDir.getChildFile("plugin_blacklist.txt").deleteFile();
+    (void) appDir.getChildFile("scan_crash_guard.txt").deleteFile();
+    notifyPluginListChangedAsync();
+}
+
+void PadPluginHost::startScan(const juce::FileSearchPath& customPaths, bool clearExisting)
+{
+    stopScan();
+
+    if (clearExisting)
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        knownPlugins_.clear();
+        blacklistedFiles_.clear();
+        const auto appDir = rokaj::io::FavoritesManager::getAppDataDirectory();
+        (void) appDir.getChildFile("known_plugins.xml").deleteFile();
+        (void) appDir.getChildFile("plugin_blacklist.txt").deleteFile();
+    }
+
+    juce::FileSearchPath targetPaths;
+    if (customPaths.getNumPaths() > 0)
+    {
+        targetPaths = customPaths;
+    }
+    else
+    {
+        for (int i = 0; i < formatManager_.getNumFormats(); ++i)
+        {
+            if (auto* fmt = formatManager_.getFormat(i))
+            {
+                const auto defaults = fmt->getDefaultLocationsToSearch();
+                for (int p = 0; p < defaults.getNumPaths(); ++p)
+                    targetPaths.addIfNotAlreadyThere(defaults[p]);
+            }
+        }
+#if JUCE_WINDOWS
+        const juce::File altVst3("C:\\Program Files\\VST3");
+        if (altVst3.isDirectory())
+            targetPaths.addIfNotAlreadyThere(altVst3);
+#endif
+    }
+
+    if (targetPaths.getNumPaths() == 0)
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        scanStatus_ = "No VST3 folders configured";
+        notifyPluginListChangedAsync();
+        return;
+    }
+
+    {
+        const juce::ScopedLock lock(knownPluginsLock_);
+        scanStatus_ = "Starting safe VST3 scan...";
+    }
+    scanning_.store(true, std::memory_order_release);
+    scanThread_ = std::make_unique<ScanWorkerThread>(*this, std::move(targetPaths));
+    scanThread_->startThread(juce::Thread::Priority::normal);
 }
 
 void PadPluginHost::stopScan()
 {
-    stopTimer();
-    scanner_.reset();
-    scanStatus_.clear();
+    if (scanThread_)
+    {
+        scanThread_->signalThreadShouldExit();
+        scanThread_->stopThread(4000);
+        scanThread_.reset();
+    }
+    scanning_.store(false, std::memory_order_release);
 }
 
-void PadPluginHost::timerCallback()
+juce::String PadPluginHost::getScanStatusText() const
 {
-    if (!scanner_)
-    {
-        stopTimer();
-        return;
-    }
-
-    juce::String pluginBeingScanned;
-    if (scanner_->scanNextFile(true, pluginBeingScanned))
-    {
-        scanStatus_ = "Scanning: " + pluginBeingScanned;
-        if (onPluginListChanged)
-            onPluginListChanged();
-        return;
-    }
-
-    // Finished this format; move to next if any
-    ++scanFormatIndex_;
-    if (scanFormatIndex_ < formatManager_.getNumFormats())
-    {
-        auto* fmt = formatManager_.getFormat(scanFormatIndex_);
-        auto path = fmt->getDefaultLocationsToSearch();
-        for (int i = 0; i < scanSearchPath_.getNumPaths(); ++i)
-            path.addIfNotAlreadyThere(scanSearchPath_[i]);
-
-        const auto deadMansPedal = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("scan_crash_guard.txt");
-        scanner_ = std::make_unique<juce::PluginDirectoryScanner>(
-            knownPlugins_,
-            *fmt,
-            path,
-            true,
-            deadMansPedal,
-            true);
-        return;
-    }
-
-    // Scan complete
-    saveKnownPluginsToDisk();
-    stopScan();
-    scanStatus_ = "Found " + juce::String(knownPlugins_.getNumTypes()) + " VST3 plugins";
-    if (onPluginListChanged)
-        onPluginListChanged();
+    const juce::ScopedLock lock(knownPluginsLock_);
+    return scanStatus_;
 }
 
 juce::Array<juce::PluginDescription> PadPluginHost::getKnownPlugins() const
 {
+    const juce::ScopedLock lock(knownPluginsLock_);
     return knownPlugins_.getTypes();
 }
 
 std::optional<juce::PluginDescription> PadPluginHost::findPluginByIdentifier(const juce::String& id) const
 {
+    const juce::ScopedLock lock(knownPluginsLock_);
     for (const auto& desc : knownPlugins_.getTypes())
     {
         if (desc.createIdentifierString() == id)
@@ -266,8 +571,15 @@ void PadPluginHost::openEditorWindowForInstance(
     if (ed == nullptr)
         ed = new juce::GenericAudioProcessorEditor(*instance);
 
-    auto win = std::make_unique<PluginEditorWindow>(title, ed, [this, key] {
-        juce::MessageManager::callAsync([this, key] { closeEditorWindowForKey(key); });
+    std::weak_ptr<bool> weakAlive = aliveToken_;
+    auto win = std::make_unique<PluginEditorWindow>(title, ed, [this, key, weakAlive] {
+        juce::MessageManager::callAsync([this, key, weakAlive] {
+            if (auto token = weakAlive.lock())
+            {
+                if (*token)
+                    closeEditorWindowForKey(key);
+            }
+        });
     });
     editorWindows_.push_back(EditorWindowEntry { .key = key, .window = std::move(win) });
 }
@@ -314,7 +626,17 @@ bool PadPluginHost::loadVst3FxToSlot(
     if (padIndex >= rokaj::dsp::kTotalPads || slotIndex >= rokaj::dsp::kFxSlotsPerPad)
         return false;
 
-    auto rawInstance = formatManager_.createPluginInstance(desc, sampleRate_, maxBlockSize_, outError);
+    std::unique_ptr<juce::AudioPluginInstance> rawInstance;
+    try
+    {
+        rawInstance = formatManager_.createPluginInstance(desc, sampleRate_, maxBlockSize_, outError);
+    }
+    catch (...)
+    {
+        outError = "Plugin threw an exception on load";
+        return false;
+    }
+
     if (!rawInstance)
         return false;
 
@@ -439,7 +761,17 @@ bool PadPluginHost::loadVst3InstrumentToPad(
     if (padIndex >= rokaj::dsp::kTotalPads)
         return false;
 
-    auto rawInstance = formatManager_.createPluginInstance(desc, sampleRate_, maxBlockSize_, outError);
+    std::unique_ptr<juce::AudioPluginInstance> rawInstance;
+    try
+    {
+        rawInstance = formatManager_.createPluginInstance(desc, sampleRate_, maxBlockSize_, outError);
+    }
+    catch (...)
+    {
+        outError = "Plugin threw an exception on load";
+        return false;
+    }
+
     if (!rawInstance)
         return false;
 

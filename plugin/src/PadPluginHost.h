@@ -40,24 +40,27 @@ struct PadInstrumentInfo
     juce::String pluginId;
 };
 
-class PadPluginHost final : private juce::Timer
+class PadPluginHost final
 {
 public:
     PadPluginHost();
-    ~PadPluginHost() override;
+    ~PadPluginHost();
 
     void prepare(double sampleRate, int maxBlockSize);
     void setBpm(double bpm) noexcept;
     void closeAllPluginWindows();
     void collectRetiredPlugins();
 
-    // Plugin Discovery & Scanning (Windows VST3 + custom folders)
+    // Crash-proof out-of-process Plugin Discovery & Scanning (Windows VST3 + custom folders)
     void loadKnownPluginsFromDisk();
     void saveKnownPluginsToDisk() const;
-    void startScan(const juce::FileSearchPath& extraPaths = {});
+    void loadBlacklistFromDisk();
+    void saveBlacklistToDisk() const;
+    void clearPluginCacheAndBlacklist();
+    void startScan(const juce::FileSearchPath& customPaths = {}, bool clearExisting = false);
     void stopScan();
-    [[nodiscard]] bool isScanning() const noexcept { return scanner_ != nullptr; }
-    [[nodiscard]] juce::String getScanStatusText() const { return scanStatus_; }
+    [[nodiscard]] bool isScanning() const noexcept { return scanning_.load(std::memory_order_acquire); }
+    [[nodiscard]] juce::String getScanStatusText() const;
     [[nodiscard]] juce::Array<juce::PluginDescription> getKnownPlugins() const;
     [[nodiscard]] std::optional<juce::PluginDescription> findPluginByIdentifier(const juce::String& id) const;
 
@@ -126,8 +129,9 @@ private:
     };
 
     class PluginEditorWindow;
+    class ScanWorkerThread;
 
-    void timerCallback() override;
+    void notifyPluginListChangedAsync();
     void refreshPadActiveFlag(std::size_t padIndex);
     void closeEditorWindowForKey(const juce::String& key);
     void openEditorWindowForInstance(const juce::String& key, const juce::String& title, const std::shared_ptr<juce::AudioPluginInstance>& instance);
@@ -136,12 +140,15 @@ private:
     int maxBlockSize_ = 512;
     double bpm_ = 120.0;
 
+    std::shared_ptr<bool> aliveToken_ { std::make_shared<bool>(true) };
+
     juce::AudioPluginFormatManager formatManager_;
+    mutable juce::CriticalSection knownPluginsLock_;
     juce::KnownPluginList knownPlugins_;
-    std::unique_ptr<juce::PluginDirectoryScanner> scanner_;
-    int scanFormatIndex_ = 0;
-    juce::FileSearchPath scanSearchPath_;
+    juce::StringArray blacklistedFiles_;
     juce::String scanStatus_;
+    std::atomic<bool> scanning_ { false };
+    std::unique_ptr<ScanWorkerThread> scanThread_;
 
     std::array<PadRackRuntime, rokaj::dsp::kTotalPads> pads_ {};
     juce::AudioBuffer<float> pluginScratchBuffer_;

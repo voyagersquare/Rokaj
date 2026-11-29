@@ -79,3 +79,37 @@ target_link_libraries(Rokaj
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
 )
+
+# Isolated out-of-process VST3 scanner worker (prevents buggy third-party VST3s from crashing Rokaj.exe)
+juce_add_gui_app(RokajScanner
+    COMPANY_NAME "VoyagerSquare"
+    PRODUCT_NAME "RokajScanner"
+)
+
+target_sources(RokajScanner
+    PRIVATE
+        src/PluginScannerMain.cpp
+)
+
+target_compile_features(RokajScanner PRIVATE cxx_std_20)
+
+if(MSVC)
+    target_compile_options(RokajScanner PRIVATE /utf-8 /Zc:__cplusplus)
+endif()
+
+target_compile_definitions(RokajScanner
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=0
+        JUCE_PLUGINHOST_VST3=1
+)
+
+target_link_libraries(RokajScanner
+    PRIVATE
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
