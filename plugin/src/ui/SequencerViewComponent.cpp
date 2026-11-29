@@ -21,6 +21,7 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
             clearSelection();
             processor_.setActivePattern(i);
             scrollOffsetSteps_ = 0.0;
+            visibleSteps_ = kDefaultVisibleSteps;
             syncFromProcessor();
         };
         addAndMakeVisible(btn);
@@ -36,6 +37,8 @@ SequencerViewComponent::SequencerViewComponent(RokajAudioProcessor& processor)
         {
             clearSelection();
             processor_.setPatternLengthBars(processor_.getActivePattern(), bars);
+            if (bars == 1)
+                visibleSteps_ = kDefaultVisibleSteps;
             syncFromProcessor();
             resized();
         }
@@ -163,7 +166,7 @@ void SequencerViewComponent::updatePageLabel()
 {
     const int bars = std::clamp(processor_.getPatternCopy(processor_.getActivePattern()).lengthBars, 1, 8);
     const int firstBar = std::clamp(static_cast<int>(std::floor(scrollOffsetSteps_ / static_cast<double>(kStepsPerBar))) + 1, 1, bars);
-    const int lastBar = std::clamp(static_cast<int>(std::floor((scrollOffsetSteps_ + static_cast<double>(kVisibleSteps) - 0.01) / static_cast<double>(kStepsPerBar))) + 1, 1, bars);
+    const int lastBar = std::clamp(static_cast<int>(std::floor((scrollOffsetSteps_ + visibleSteps_ - 0.01) / static_cast<double>(kStepsPerBar))) + 1, 1, bars);
 
     if (firstBar == lastBar)
         pageLabel_.setText("Bar " + juce::String(firstBar) + "/" + juce::String(bars), juce::dontSendNotification);
@@ -174,17 +177,24 @@ void SequencerViewComponent::updatePageLabel()
 void SequencerViewComponent::updateScrollBarMetrics()
 {
     const int totalSteps = getTotalSteps();
-    const double maxOffset = static_cast<double>(std::max(0, totalSteps - kVisibleSteps));
+    const bool multiBar = totalSteps > kStepsPerBar;
+
+    if (!multiBar)
+        visibleSteps_ = kDefaultVisibleSteps;
+    else
+        visibleSteps_ = std::clamp(visibleSteps_, kMinVisibleSteps, static_cast<double>(totalSteps));
+
+    const double maxOffset = std::max(0.0, static_cast<double>(totalSteps) - visibleSteps_);
     scrollOffsetSteps_ = std::clamp(scrollOffsetSteps_, 0.0, maxOffset);
 
-    const bool scrollable = totalSteps > kVisibleSteps;
-    const bool visibilityChanged = (horizontalScrollBar_.isVisible() != scrollable);
-    horizontalScrollBar_.setVisible(scrollable);
+    // Keep scrollbar visible whenever 2+ bars are selected so Ctrl+Wheel zoom never shifts layout height
+    const bool visibilityChanged = (horizontalScrollBar_.isVisible() != multiBar);
+    horizontalScrollBar_.setVisible(multiBar);
 
-    if (scrollable)
+    if (multiBar)
     {
         horizontalScrollBar_.setRangeLimits(0.0, static_cast<double>(totalSteps), juce::dontSendNotification);
-        horizontalScrollBar_.setCurrentRange(scrollOffsetSteps_, static_cast<double>(kVisibleSteps), juce::dontSendNotification);
+        horizontalScrollBar_.setCurrentRange(scrollOffsetSteps_, visibleSteps_, juce::dontSendNotification);
     }
 
     updatePageLabel();
@@ -195,7 +205,7 @@ void SequencerViewComponent::updateScrollBarMetrics()
 void SequencerViewComponent::setScrollOffsetSteps(double newOffset)
 {
     const int totalSteps = getTotalSteps();
-    const double maxOffset = static_cast<double>(std::max(0, totalSteps - kVisibleSteps));
+    const double maxOffset = std::max(0.0, static_cast<double>(totalSteps) - visibleSteps_);
     const double clamped = std::clamp(newOffset, 0.0, maxOffset);
 
     if (std::abs(clamped - scrollOffsetSteps_) < 1e-4)
@@ -203,7 +213,35 @@ void SequencerViewComponent::setScrollOffsetSteps(double newOffset)
 
     scrollOffsetSteps_ = clamped;
     if (horizontalScrollBar_.isVisible())
-        horizontalScrollBar_.setCurrentRange(scrollOffsetSteps_, static_cast<double>(kVisibleSteps), juce::dontSendNotification);
+        horizontalScrollBar_.setCurrentRange(scrollOffsetSteps_, visibleSteps_, juce::dontSendNotification);
+
+    updatePageLabel();
+    repaint();
+}
+
+void SequencerViewComponent::setVisibleStepsZoom(double newVisibleSteps, double anchorNormalizedX)
+{
+    const int totalSteps = getTotalSteps();
+    if (totalSteps <= kStepsPerBar)
+        return;
+
+    const double clampedVisible = std::clamp(newVisibleSteps, kMinVisibleSteps, static_cast<double>(totalSteps));
+    if (std::abs(clampedVisible - visibleSteps_) < 1e-4)
+        return;
+
+    // Keep the musical step under the cursor stationary while zooming
+    const double relX = std::clamp(anchorNormalizedX, 0.0, 1.0);
+    const double anchorStep = scrollOffsetSteps_ + relX * visibleSteps_;
+
+    visibleSteps_ = clampedVisible;
+    const double maxOffset = std::max(0.0, static_cast<double>(totalSteps) - visibleSteps_);
+    scrollOffsetSteps_ = std::clamp(anchorStep - relX * visibleSteps_, 0.0, maxOffset);
+
+    if (horizontalScrollBar_.isVisible())
+    {
+        horizontalScrollBar_.setRangeLimits(0.0, static_cast<double>(totalSteps), juce::dontSendNotification);
+        horizontalScrollBar_.setCurrentRange(scrollOffsetSteps_, visibleSteps_, juce::dontSendNotification);
+    }
 
     updatePageLabel();
     repaint();
@@ -215,7 +253,7 @@ void SequencerViewComponent::scrollBarMoved(juce::ScrollBar* scrollBarThatHasMov
         return;
 
     const int totalSteps = getTotalSteps();
-    const double maxOffset = static_cast<double>(std::max(0, totalSteps - kVisibleSteps));
+    const double maxOffset = std::max(0.0, static_cast<double>(totalSteps) - visibleSteps_);
     scrollOffsetSteps_ = std::clamp(newRangeStart, 0.0, maxOffset);
     updatePageLabel();
     repaint();
@@ -276,7 +314,7 @@ void SequencerViewComponent::selectAllVisibleSteps()
     const std::size_t bankStart = bank * rokaj::dsp::kPadsPerBank;
     const std::size_t bankEnd = bankStart + rokaj::dsp::kPadsPerBank;
     const double viewStartBeat = scrollOffsetSteps_ * 0.25;
-    const double viewEndBeat = (scrollOffsetSteps_ + static_cast<double>(kVisibleSteps)) * 0.25;
+    const double viewEndBeat = (scrollOffsetSteps_ + visibleSteps_) * 0.25;
 
     const auto pat = processor_.getPatternCopy(processor_.getActivePattern());
     for (const auto& ev : pat.events)
@@ -325,12 +363,13 @@ void SequencerViewComponent::updateSelectionFromMarquee()
     if (marquee.isEmpty())
         return;
 
-    const float cellW = stepsArea.getWidth() / static_cast<float>(kVisibleSteps);
+    const float cellW = stepsArea.getWidth() / static_cast<float>(visibleSteps_);
     const float rowH = stepsArea.getHeight() / static_cast<float>(rokaj::dsp::kPadsPerBank);
+    const float padX = cellW >= 14.0f ? 1.5f : 0.5f;
     const std::size_t bank = processor_.getActiveBank();
     const int totalSteps = getTotalSteps();
     const int firstStep = std::max(0, static_cast<int>(std::floor(scrollOffsetSteps_)));
-    const int lastStep = std::min(totalSteps - 1, static_cast<int>(std::ceil(scrollOffsetSteps_ + static_cast<double>(kVisibleSteps))));
+    const int lastStep = std::min(totalSteps - 1, static_cast<int>(std::ceil(scrollOffsetSteps_ + visibleSteps_)));
     const auto pat = processor_.getPatternCopy(processor_.getActivePattern());
 
     for (std::size_t row = 0; row < rokaj::dsp::kPadsPerBank; ++row)
@@ -341,7 +380,7 @@ void SequencerViewComponent::updateSelectionFromMarquee()
         for (int s = firstStep; s <= lastStep; ++s)
         {
             const float x = stepsArea.getX() + static_cast<float>(static_cast<double>(s) - scrollOffsetSteps_) * cellW;
-            const juce::Rectangle<float> cell(x + 1.5f, y + 1.5f, cellW - 3.0f, rowH - 3.0f);
+            const juce::Rectangle<float> cell(x + padX, y + 1.5f, std::max(2.0f, cellW - padX * 2.0f), rowH - 3.0f);
             if (!marquee.intersects(cell))
                 continue;
 
@@ -382,8 +421,9 @@ void SequencerViewComponent::paint(juce::Graphics& g)
     const auto headerStepsArea = juce::Rectangle<float>(grid.getX() + labelColW, grid.getY(), grid.getWidth() - labelColW, headerH);
     const auto stepsArea = grid.withTrimmedLeft(labelColW).withTrimmedTop(headerH);
 
-    const float cellW = stepsArea.getWidth() / static_cast<float>(kVisibleSteps);
+    const float cellW = stepsArea.getWidth() / static_cast<float>(visibleSteps_);
     const float rowH = stepsArea.getHeight() / static_cast<float>(rokaj::dsp::kPadsPerBank);
+    const float padX = cellW >= 14.0f ? 1.5f : 0.5f;
 
     const std::size_t bank = processor_.getActiveBank();
     const char bankChar = static_cast<char>('A' + bank);
@@ -396,7 +436,7 @@ void SequencerViewComponent::paint(juce::Graphics& g)
     const bool isPlaying = processor_.getEngine().isSequencerPlaying() && !processor_.getEngine().isCountingIn();
 
     const int firstStep = std::max(0, static_cast<int>(std::floor(scrollOffsetSteps_)));
-    const int lastStep = std::min(totalSteps - 1, static_cast<int>(std::ceil(scrollOffsetSteps_ + static_cast<double>(kVisibleSteps))));
+    const int lastStep = std::min(totalSteps - 1, static_cast<int>(std::ceil(scrollOffsetSteps_ + visibleSteps_)));
 
     // Header hint or active selection counter
     if (!selectedSteps_.empty())
@@ -411,14 +451,14 @@ void SequencerViewComponent::paint(juce::Graphics& g)
     else
     {
         g.setColour(colours::textMuted);
-        g.setFont(juce::Font(juce::FontOptions(9.5f)));
+        g.setFont(juce::Font(juce::FontOptions(9.0f)));
         g.drawText(
-            "Ctrl+RDrag=Sel | Wheel",
+            totalSteps > kStepsPerBar ? "Wheel=Scroll | Ctrl=Zoom" : "Ctrl+RDrag=Sel | Del",
             juce::Rectangle<float>(grid.getX(), grid.getY(), labelColW, headerH),
             juce::Justification::centredLeft);
     }
 
-    // Clipped step numbers header
+    // Clipped step numbers header (adapts density cleanly at all zoom levels)
     {
         g.saveState();
         g.reduceClipRegion(headerStepsArea.toNearestInt());
@@ -431,12 +471,20 @@ void SequencerViewComponent::paint(juce::Graphics& g)
             const bool isBarStart = (stepInBar == 0);
             const bool isBeatStart = (stepInBar % 4 == 0);
 
+            if (cellW < 12.0f && !isBarStart)
+                continue;
+            if (cellW < 24.0f && !isBeatStart)
+                continue;
+
             g.setColour(isBarStart ? colours::accent : (isBeatStart ? colours::textPrimary : colours::textMuted));
             g.setFont(juce::Font(juce::FontOptions(10.5f, isBeatStart ? juce::Font::bold : juce::Font::plain)));
+
             const juce::String label = isBeatStart
                 ? (juce::String(barNum) + "." + juce::String((stepInBar / 4) + 1))
                 : juce::String(stepInBar + 1);
-            g.drawText(label, juce::Rectangle<float>(x, grid.getY(), cellW, headerH), juce::Justification::centred);
+            const float labelW = std::max(cellW, isBeatStart ? 28.0f : cellW);
+            const auto justify = (cellW < 24.0f) ? juce::Justification::centredLeft : juce::Justification::centred;
+            g.drawText(label, juce::Rectangle<float>(x + (cellW < 24.0f ? 2.0f : 0.0f), grid.getY(), labelW, headerH), justify);
         }
 
         g.restoreState();
@@ -466,10 +514,12 @@ void SequencerViewComponent::paint(juce::Graphics& g)
         g.drawText(padName, lblRect.withTrimmedLeft(8.0f), juce::Justification::centredLeft, true);
     }
 
-    // Clipped scrollable step cells, bar dividers, playhead, and marquee box
+    // Clipped scrollable & zoomable step cells, bar dividers, playhead, and marquee box
     {
         g.saveState();
         g.reduceClipRegion(stepsArea.toNearestInt());
+
+        const float cornerR = cellW >= 14.0f ? 4.0f : 2.0f;
 
         for (std::size_t row = 0; row < rokaj::dsp::kPadsPerBank; ++row)
         {
@@ -481,7 +531,7 @@ void SequencerViewComponent::paint(juce::Graphics& g)
             for (int s = firstStep; s <= lastStep; ++s)
             {
                 const float x = stepsArea.getX() + static_cast<float>(static_cast<double>(s) - scrollOffsetSteps_) * cellW;
-                const juce::Rectangle<float> cell(x + 1.5f, y + 1.5f, cellW - 3.0f, rowH - 3.0f);
+                const juce::Rectangle<float> cell(x + padX, y + 1.5f, std::max(2.0f, cellW - padX * 2.0f), rowH - 3.0f);
                 const double stepBeat = static_cast<double>(s) * 0.25;
 
                 float hitVelocity = -1.0f;
@@ -499,39 +549,42 @@ void SequencerViewComponent::paint(juce::Graphics& g)
                     const bool selectedNote = isStepSelected(padIdx, stepBeat);
 
                     g.setColour(padCol.withAlpha(selectedNote ? 0.50f : 0.25f));
-                    g.fillRoundedRectangle(cell, 4.0f);
+                    g.fillRoundedRectangle(cell, cornerR);
 
                     const float barH = std::max(4.0f, cell.getHeight() * std::clamp(hitVelocity, 0.1f, 1.0f));
                     const juce::Rectangle<float> velBar(cell.getX(), cell.getBottom() - barH, cell.getWidth(), barH);
                     g.setColour(selectedNote ? padCol.brighter(0.35f) : padCol);
-                    g.fillRoundedRectangle(velBar, 3.0f);
+                    g.fillRoundedRectangle(velBar, std::max(1.5f, cornerR - 1.0f));
 
                     if (selectedNote)
                     {
                         g.setColour(juce::Colours::white);
-                        g.drawRoundedRectangle(cell.reduced(0.5f), 4.0f, 2.0f);
+                        g.drawRoundedRectangle(cell.reduced(0.5f), cornerR, 1.8f);
                         g.setColour(colours::accentCyan);
-                        g.drawRoundedRectangle(cell.expanded(0.5f), 4.5f, 1.2f);
+                        g.drawRoundedRectangle(cell.expanded(0.5f), cornerR + 0.5f, 1.1f);
                     }
                 }
                 else
                 {
                     const bool altBeat = (((s % kStepsPerBar) / 4) % 2 == 1);
                     g.setColour(altBeat ? colours::bgDark.brighter(0.05f) : colours::bgDark);
-                    g.fillRoundedRectangle(cell, 4.0f);
-                    g.setColour(colours::border.withAlpha(0.45f));
-                    g.drawRoundedRectangle(cell, 4.0f, 0.7f);
+                    g.fillRoundedRectangle(cell, cornerR);
+                    if (cellW >= 10.0f)
+                    {
+                        g.setColour(colours::border.withAlpha(0.45f));
+                        g.drawRoundedRectangle(cell, cornerR, 0.7f);
+                    }
                 }
             }
         }
 
-        // Crisp vertical bar boundary lines when viewing 2+ bars
+        // Vertical beat lines when heavily zoomed out, and orange bar dividers
         for (int s = firstStep; s <= lastStep + 1; ++s)
         {
             if (s > 0 && (s % kStepsPerBar == 0))
             {
                 const float x = stepsArea.getX() + static_cast<float>(static_cast<double>(s) - scrollOffsetSteps_) * cellW;
-                g.setColour(colours::accent.withAlpha(0.7f));
+                g.setColour(colours::accent.withAlpha(0.75f));
                 g.fillRect(x - 0.75f, stepsArea.getY(), 1.5f, stepsArea.getHeight());
             }
         }
@@ -650,7 +703,6 @@ void SequencerViewComponent::resized()
     songBar.removeFromRight(6);
     songChainArea_ = songBar;
 
-    // Horizontal scrollbar appears right below the step grid whenever 2+ bars are selected
     if (horizontalScrollBar_.isVisible())
     {
         auto sbArea = area.removeFromBottom(14);
@@ -720,7 +772,7 @@ void SequencerViewComponent::mouseDown(const juce::MouseEvent& event)
         return;
     }
 
-    const float cellW = stepsArea.getWidth() / static_cast<float>(kVisibleSteps);
+    const float cellW = stepsArea.getWidth() / static_cast<float>(visibleSteps_);
     const int totalSteps = getTotalSteps();
     const double rawStep = scrollOffsetSteps_ + static_cast<double>((event.position.x - stepsArea.getX()) / std::max(1.0f, cellW));
     const int step = std::clamp(static_cast<int>(std::floor(rawStep)), 0, totalSteps - 1);
@@ -809,19 +861,36 @@ void SequencerViewComponent::mouseUp(const juce::MouseEvent&)
 
 void SequencerViewComponent::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
-    if (getTotalSteps() <= kVisibleSteps)
+    if (getTotalSteps() <= kStepsPerBar)
         return;
 
     if (!gridBounds_.contains(event.getPosition()) && !horizontalScrollBar_.getBounds().contains(event.getPosition()))
         return;
 
-    // Support both vertical mouse wheel (scrolling horizontally through bars) and native horizontal wheel/trackpad
+    // Ctrl + Mouse Wheel: horizontal zoom anchored under mouse cursor
+    if (event.mods.isCtrlDown() || event.mods.isCommandDown())
+    {
+        if (std::abs(wheel.deltaY) < 1e-4f)
+            return;
+
+        const auto grid = gridBounds_.toFloat();
+        constexpr float labelColW = 128.0f;
+        const float stepsX = grid.getX() + labelColW;
+        const float stepsW = std::max(1.0f, grid.getWidth() - labelColW);
+        const double anchorNorm = std::clamp(static_cast<double>((event.position.x - stepsX) / stepsW), 0.0, 1.0);
+
+        // Wheel up (deltaY > 0) zooms IN (fewer visible steps); wheel down zooms OUT (more visible steps)
+        const double factor = std::pow(0.75, static_cast<double>(wheel.deltaY) * 4.0);
+        setVisibleStepsZoom(visibleSteps_ * factor, anchorNorm);
+        return;
+    }
+
+    // Plain Mouse Wheel: smooth horizontal scroll proportional to current zoom window
     const float delta = (std::abs(wheel.deltaX) > std::abs(wheel.deltaY)) ? -wheel.deltaX : -wheel.deltaY;
     if (std::abs(delta) < 1e-4f)
         return;
 
-    // Smooth ~4 steps (1 beat) per standard mouse wheel detent
-    const double stepDelta = static_cast<double>(delta) * 16.0;
+    const double stepDelta = static_cast<double>(delta) * visibleSteps_;
     setScrollOffsetSteps(scrollOffsetSteps_ + stepDelta);
 }
 

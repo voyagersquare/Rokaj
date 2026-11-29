@@ -36,11 +36,13 @@ public:
 
 private:
     static constexpr int kStepsPerBar = 16;
-    static constexpr int kVisibleSteps = 16;
+    static constexpr double kMinVisibleSteps = 8.0;
+    static constexpr double kDefaultVisibleSteps = 16.0;
 
     void scrollBarMoved(juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) override;
     void updateScrollBarMetrics();
     void setScrollOffsetSteps(double newOffset);
+    void setVisibleStepsZoom(double newVisibleSteps, double anchorNormalizedX);
     void updatePageLabel();
 
     [[nodiscard]] int getTotalSteps() const noexcept;
@@ -50,7 +52,8 @@ private:
     void updateSelectionFromMarquee();
 
     RokajAudioProcessor& processor_;
-    double scrollOffsetSteps_ = 0.0; // Continuous horizontal scroll offset in 16th-note steps
+    double scrollOffsetSteps_ = 0.0;              // Continuous horizontal scroll offset in 16th-note steps
+    double visibleSteps_ = kDefaultVisibleSteps;  // Zoom level: number of 16th-note steps visible across width
     juce::Rectangle<int> gridBounds_;
     juce::Rectangle<int> songChainArea_;
     juce::ScrollBar horizontalScrollBar_ { false };
