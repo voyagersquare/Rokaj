@@ -317,13 +317,13 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
 
     const ProcessSpec spec { .sampleRate = result.sampleRate, .maxBlockSize = 512, .numChannels = 2 };
 
-    SamplerEngine offlineSampler;
-    offlineSampler.prepare(spec);
-    offlineSampler.setBpm(bpm);
+    auto offlineSampler = std::make_unique<SamplerEngine>();
+    offlineSampler->prepare(spec);
+    offlineSampler->setBpm(bpm);
     for (std::size_t i = 0; i < kTotalPads; ++i)
     {
-        offlineSampler.setPadSample(i, sampler_.getPadSample(i));
-        offlineSampler.setPadSettings(i, sampler_.getPadSettings(i));
+        offlineSampler->setPadSample(i, sampler_.getPadSample(i));
+        offlineSampler->setPadSettings(i, sampler_.getPadSettings(i));
     }
 
     MixerBus offlineMixer;
@@ -367,7 +367,7 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
         offlineMixer.clearSendAccumulators(count);
         if (triggers.empty())
         {
-            offlineSampler.renderBlockWithMixer(offlineMixer, outL, outR, count);
+            offlineSampler->renderBlockWithMixer(offlineMixer, outL, outR, count);
         }
         else
         {
@@ -381,13 +381,13 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
                 const std::size_t off = std::min(trig.sampleOffset, count);
                 if (off > cursor)
                 {
-                    offlineSampler.renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, off - cursor);
+                    offlineSampler->renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, off - cursor);
                     cursor = off;
                 }
-                offlineSampler.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
+                offlineSampler->triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
             }
             if (cursor < count)
-                offlineSampler.renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, count - cursor);
+                offlineSampler->renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, count - cursor);
         }
 
         offlineMixer.processSendReturns(outL, outR, count);

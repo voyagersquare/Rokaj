@@ -15,7 +15,7 @@ namespace rokaj::dsp
 class SamplerEngine
 {
 public:
-    SamplerEngine() noexcept;
+    SamplerEngine();
 
     void prepare(const ProcessSpec& spec);
     void reset() noexcept;
@@ -132,7 +132,7 @@ private:
     ProcessSpec spec_ {};
     double bpm_ = 120.0;
     std::array<SampleBufferPtr, kTotalPads> padSamples_ {};
-    std::array<PadTransientMap, kTotalPads> padTransients_ {};
+    std::vector<PadTransientMap> padTransients_;
     std::array<PadSettings, kTotalPads> padSettings_ {};
     std::array<Voice, kMaxVoices> voices_ {};
     std::uint64_t voiceCounter_ = 0;

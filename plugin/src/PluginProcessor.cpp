@@ -1082,20 +1082,20 @@ void RokajAudioProcessor::bounceActivePatternToPad(std::size_t targetPad)
     if (targetPad >= rokaj::dsp::kTotalPads)
         return;
 
-    rokaj::dsp::RokajEngine offline;
-    offline.prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
+    auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
+    offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
     for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
     {
-        offline.setPadSample(i, uiPadSamples_[i]);
-        offline.setPadSettingsImmediate(i, uiPadSettings_[i]);
+        offline->setPadSample(i, uiPadSamples_[i]);
+        offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
     }
-    offline.setPatternImmediate(uiActivePattern_, uiPatterns_[uiActivePattern_]);
-    offline.sequencer().setBpm(uiBpm_);
-    offline.sequencer().setSwing(uiSwing_);
-    offline.performFx().setParameters(uiFxParams_);
-    offline.mixerBus().setSendBusParams(uiSendBusParams_);
+    offline->setPatternImmediate(uiActivePattern_, uiPatterns_[uiActivePattern_]);
+    offline->sequencer().setBpm(uiBpm_);
+    offline->sequencer().setSwing(uiSwing_);
+    offline->performFx().setParameters(uiFxParams_);
+    offline->mixerBus().setSendBusParams(uiSendBusParams_);
 
-    auto rendered = std::make_shared<rokaj::dsp::SampleBuffer>(offline.renderPatternOffline(uiActivePattern_, currentSampleRate_));
+    auto rendered = std::make_shared<rokaj::dsp::SampleBuffer>(offline->renderPatternOffline(uiActivePattern_, currentSampleRate_));
     rendered->name = "Bounce P" + std::to_string(uiActivePattern_ + 1);
     setPadSampleBuffer(targetPad, std::move(rendered));
 }
@@ -1196,41 +1196,41 @@ bool RokajAudioProcessor::loadProject(const juce::File& file)
 
 bool RokajAudioProcessor::exportActivePatternWav(const juce::File& file) const
 {
-    rokaj::dsp::RokajEngine offline;
-    offline.prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
+    auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
+    offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
     for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
     {
-        offline.setPadSample(i, uiPadSamples_[i]);
-        offline.setPadSettingsImmediate(i, uiPadSettings_[i]);
+        offline->setPadSample(i, uiPadSamples_[i]);
+        offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
     }
-    offline.setPatternImmediate(uiActivePattern_, uiPatterns_[uiActivePattern_]);
-    offline.sequencer().setBpm(uiBpm_);
-    offline.sequencer().setSwing(uiSwing_);
-    offline.performFx().setParameters(uiFxParams_);
-    offline.mixerBus().setSendBusParams(uiSendBusParams_);
+    offline->setPatternImmediate(uiActivePattern_, uiPatterns_[uiActivePattern_]);
+    offline->sequencer().setBpm(uiBpm_);
+    offline->sequencer().setSwing(uiSwing_);
+    offline->performFx().setParameters(uiFxParams_);
+    offline->mixerBus().setSendBusParams(uiSendBusParams_);
 
-    const auto rendered = offline.renderPatternOffline(uiActivePattern_, currentSampleRate_);
+    const auto rendered = offline->renderPatternOffline(uiActivePattern_, currentSampleRate_);
     return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
 }
 
 bool RokajAudioProcessor::exportSongWav(const juce::File& file) const
 {
     const auto chain = uiSongChain_.empty() ? std::vector<std::size_t> { uiActivePattern_ } : uiSongChain_;
-    rokaj::dsp::RokajEngine offline;
-    offline.prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
+    auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
+    offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
     for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
     {
-        offline.setPadSample(i, uiPadSamples_[i]);
-        offline.setPadSettingsImmediate(i, uiPadSettings_[i]);
+        offline->setPadSample(i, uiPadSamples_[i]);
+        offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
     }
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
-        offline.setPatternImmediate(p, uiPatterns_[p]);
-    offline.sequencer().setBpm(uiBpm_);
-    offline.sequencer().setSwing(uiSwing_);
-    offline.performFx().setParameters(uiFxParams_);
-    offline.mixerBus().setSendBusParams(uiSendBusParams_);
+        offline->setPatternImmediate(p, uiPatterns_[p]);
+    offline->sequencer().setBpm(uiBpm_);
+    offline->sequencer().setSwing(uiSwing_);
+    offline->performFx().setParameters(uiFxParams_);
+    offline->mixerBus().setSendBusParams(uiSendBusParams_);
 
-    const auto rendered = offline.renderSongOffline(chain, currentSampleRate_);
+    const auto rendered = offline->renderSongOffline(chain, currentSampleRate_);
     return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
 }
 

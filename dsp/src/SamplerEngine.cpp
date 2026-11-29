@@ -126,7 +126,8 @@ namespace
 }
 } // namespace
 
-SamplerEngine::SamplerEngine() noexcept
+SamplerEngine::SamplerEngine()
+    : padTransients_(kTotalPads)
 {
     for (std::size_t i = 0; i < kTotalPads; ++i)
         padSettings_[i].colourArgb = kDefaultPadPalette[i % kDefaultPadPalette.size()];
