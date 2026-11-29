@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "ui/ChromaticKeyboardComponent.h"
+#include "ui/FilePluginBrowserComponent.h"
 #include "ui/MixerViewComponent.h"
 #include "ui/PadGridComponent.h"
 #include "ui/PerformViewComponent.h"
@@ -14,6 +15,7 @@
 #include <memory>
 
 class RokajAudioProcessorEditor final : public juce::AudioProcessorEditor,
+                                        public juce::DragAndDropContainer,
                                         private juce::Timer
 {
 public:
@@ -104,7 +106,8 @@ private:
     juce::Label macroDecayLabel_;
     juce::Label macroMasterLabel_;
 
-    // Central LCD Subviews + Always-visible Bottom 3-Octave Piano Keyboard
+    // Central LCD Subviews + Always-visible Bottom 3-Octave Piano Keyboard + Left Rack File/Plugin Browser
+    rokaj::ui::FilePluginBrowserComponent fileBrowser_;
     rokaj::ui::PadGridComponent padGrid_;
     rokaj::ui::WaveformEditorComponent waveformEditor_;
     rokaj::ui::ChromaticKeyboardComponent chromaticKeyboard_;
@@ -118,6 +121,7 @@ private:
     juce::Rectangle<int> rackSlot1Bounds_;
     juce::Rectangle<int> rackSlot2Bounds_;
     juce::Rectangle<int> rackMeshBounds_;
+    juce::Rectangle<int> rackStatusBounds_;
 
     juce::Rectangle<int> rightTopBarBounds_;
     juce::Rectangle<int> tabDockBounds_;

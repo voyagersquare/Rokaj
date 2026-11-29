@@ -22,11 +22,17 @@ target_sources(Rokaj
     PRIVATE
         src/AudioFileIO.h
         src/AudioFileIO.cpp
+        src/FavoritesManager.h
+        src/FavoritesManager.cpp
+        src/PadPluginHost.h
+        src/PadPluginHost.cpp
         src/PluginProcessor.h
         src/PluginProcessor.cpp
         src/PluginEditor.h
         src/PluginEditor.cpp
         src/ui/RokajLookAndFeel.h
+        src/ui/FilePluginBrowserComponent.h
+        src/ui/FilePluginBrowserComponent.cpp
         src/ui/PadGridComponent.h
         src/ui/PadGridComponent.cpp
         src/ui/WaveformEditorComponent.h
@@ -57,6 +63,7 @@ target_compile_definitions(Rokaj
         JUCE_USE_OGGVORBIS=1
         JUCE_USE_WINDOWS_MEDIA_FORMAT=1
         JUCE_MODAL_LOOPS_PERMITTED=0
+        JUCE_PLUGINHOST_VST3=1
 )
 
 if(WIN32)

@@ -182,7 +182,11 @@ void RokajEngine::process(
     const float* inputR,
     float* outputL,
     float* outputR,
-    std::size_t numSamples) noexcept
+    std::size_t numSamples,
+    SamplerEngine::PadInsertCallback insertCallback,
+    void* insertUserData,
+    const std::array<bool, kTotalPads>* forceActivePads,
+    PadTriggerCallback seqTriggerCallback) noexcept
 {
     if (numSamples == 0 || outputL == nullptr || outputR == nullptr)
         return;
@@ -219,7 +223,7 @@ void RokajEngine::process(
 
     if (blockTriggers_.empty())
     {
-        sampler_.renderBlockWithMixer(mixerBus_, outputL, outputR, numSamples);
+        sampler_.renderBlockWithMixer(mixerBus_, outputL, outputR, numSamples, insertCallback, insertUserData, forceActivePads);
     }
     else
     {
@@ -233,14 +237,16 @@ void RokajEngine::process(
             const std::size_t offset = std::min(trig.sampleOffset, numSamples);
             if (offset > cursor)
             {
-                sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, offset - cursor);
+                sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, offset - cursor, insertCallback, insertUserData, forceActivePads);
                 cursor = offset;
             }
             sampler_.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
+            if (seqTriggerCallback != nullptr)
+                seqTriggerCallback(insertUserData, trig.padIndex, trig.velocity, trig.semitoneOffset);
         }
 
         if (cursor < numSamples)
-            sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, numSamples - cursor);
+            sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, numSamples - cursor, insertCallback, insertUserData, forceActivePads);
     }
 
     mixerBus_.processSendReturns(outputL, outputR, numSamples);

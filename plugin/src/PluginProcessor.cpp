@@ -59,6 +59,30 @@ void RokajAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     engine_.performFx().setParameters(uiFxParams_);
     uiSendBusParams_.bpm = uiBpm_;
     engine_.mixerBus().setSendBusParams(uiSendBusParams_);
+
+    pluginHost_.prepare(currentSampleRate_, samplesPerBlock > 0 ? samplesPerBlock : 512);
+    pluginHost_.setBpm(uiBpm_);
+}
+
+void RokajAudioProcessor::padInsertTrampoline(
+    void* userData,
+    std::size_t padIndex,
+    float* left,
+    float* right,
+    std::size_t numSamples) noexcept
+{
+    if (auto* self = static_cast<RokajAudioProcessor*>(userData))
+        self->pluginHost_.processPadInsertsAndInstrument(padIndex, left, right, numSamples);
+}
+
+void RokajAudioProcessor::seqTriggerTrampoline(
+    void* userData,
+    std::size_t padIndex,
+    float velocity,
+    int semitoneOffset) noexcept
+{
+    if (auto* self = static_cast<RokajAudioProcessor*>(userData))
+        self->pluginHost_.enqueuePadMidiNote(padIndex, true, 60 + semitoneOffset, velocity);
 }
 
 void RokajAudioProcessor::releaseResources()
@@ -132,6 +156,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             {
                 const int semi = std::clamp(note - 60, -24, 24);
                 engine_.sampler().triggerPad(selPad, vel, semi, true);
+                pluginHost_.enqueuePadMidiNote(selPad, true, note, vel);
                 if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording() && !engine_.sequencer().isCountingIn())
                 {
                     (void) midiRecordQueue_.push(RecordedMidiHit {
@@ -150,6 +175,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
                 if (padIndex < rokaj::dsp::kTotalPads)
                 {
                     engine_.sampler().triggerPad(padIndex, vel, 0, false);
+                    pluginHost_.enqueuePadMidiNote(padIndex, true, 60, vel);
                     if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording() && !engine_.sequencer().isCountingIn())
                     {
                         (void) midiRecordQueue_.push(RecordedMidiHit {
@@ -169,6 +195,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             {
                 const int semi = std::clamp(note - 60, -24, 24);
                 engine_.sampler().releasePad(selPad, semi);
+                pluginHost_.enqueuePadMidiNote(selPad, false, note, 0.0f);
             }
             else if (note >= 36 && note < 36 + static_cast<int>(rokaj::dsp::kTotalPads))
             {
@@ -176,7 +203,10 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
                     ? (bank * rokaj::dsp::kPadsPerBank + static_cast<std::size_t>(note - 36))
                     : static_cast<std::size_t>(note - 36);
                 if (padIndex < rokaj::dsp::kTotalPads)
+                {
                     engine_.sampler().releasePad(padIndex, 0);
+                    pluginHost_.enqueuePadMidiNote(padIndex, false, 60, 0.0f);
+                }
             }
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
@@ -220,7 +250,21 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         return;
     }
 
-    engine_.process(inL, inR, outL, outR, static_cast<std::size_t>(numSamples));
+    std::array<bool, rokaj::dsp::kTotalPads> forceActive {};
+    pluginHost_.buildForceActiveMask(forceActive);
+
+    engine_.process(
+        inL,
+        inR,
+        outL,
+        outR,
+        static_cast<std::size_t>(numSamples),
+        &RokajAudioProcessor::padInsertTrampoline,
+        this,
+        &forceActive,
+        &RokajAudioProcessor::seqTriggerTrampoline);
+
+    pluginHost_.renderPreviewIntoOutput(outL, outR, static_cast<std::size_t>(numSamples));
 
     if (buffer.getNumChannels() == 1)
     {
@@ -305,6 +349,8 @@ void RokajAudioProcessor::syncSongChainToEngine()
 
 void RokajAudioProcessor::collectRetiredSamples()
 {
+    pluginHost_.collectRetiredPlugins();
+
     std::vector<rokaj::dsp::SampleBufferPtr> toDestroy;
     {
         const juce::SpinLock::ScopedLockType lock(stagingLock_);
@@ -345,6 +391,7 @@ void RokajAudioProcessor::triggerPadFromUi(std::size_t padIndex, float velocity,
         .intValue = semitoneOffset,
         .boolValue = forceGate
     });
+    pluginHost_.enqueuePadMidiNote(padIndex, true, 60 + semitoneOffset, velocity);
 
     if (engine_.isSequencerPlaying() && uiSeqRecording_ && !engine_.isCountingIn())
     {
@@ -392,6 +439,7 @@ void RokajAudioProcessor::releasePadFromUi(std::size_t padIndex, int semitoneOff
         .padIndex = padIndex,
         .intValue = semitoneOffset
     });
+    pluginHost_.enqueuePadMidiNote(padIndex, false, 60 + semitoneOffset, 0.0f);
 }
 
 void RokajAudioProcessor::stopAllVoices()
@@ -399,6 +447,20 @@ void RokajAudioProcessor::stopAllVoices()
     (void) engine_.enqueueCommand(rokaj::dsp::EngineCommand {
         .type = rokaj::dsp::EngineCommand::Type::StopAll
     });
+    pluginHost_.stopPreviewSample();
+}
+
+bool RokajAudioProcessor::previewAudioFile(const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+
+    auto sample = fileIO_.loadAudioFile(file);
+    if (!sample || sample->empty())
+        return false;
+
+    pluginHost_.startPreviewSample(std::move(sample));
+    return true;
 }
 
 bool RokajAudioProcessor::loadAudioFileToPad(std::size_t padIndex, const juce::File& file)
@@ -509,6 +571,7 @@ void RokajAudioProcessor::swapPads(std::size_t padA, std::size_t padB)
     updatePadSettings(padB, uiPadSettings_[padB]);
     syncSampleToEngine(padA);
     syncSampleToEngine(padB);
+    pluginHost_.swapPads(padA, padB);
 }
 
 void RokajAudioProcessor::applySlicesToPads(
@@ -724,6 +787,7 @@ void RokajAudioProcessor::setBpm(double bpm)
         .type = rokaj::dsp::EngineCommand::Type::SetBpm,
         .doubleValue = uiBpm_
     });
+    pluginHost_.setBpm(uiBpm_);
 }
 
 void RokajAudioProcessor::setSwing(float swing)

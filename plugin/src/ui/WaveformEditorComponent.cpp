@@ -1,4 +1,5 @@
 #include "WaveformEditorComponent.h"
+#include "FilePluginBrowserComponent.h"
 #include "RokajLookAndFeel.h"
 
 #include <algorithm>
@@ -137,8 +138,6 @@ WaveformEditorComponent::WaveformEditorComponent(RokajAudioProcessor& processor)
     setupKnob(gainSlider_, gainLabel_, "VOLUME", -48.0, 12.0, 0.1, " dB");
     setupKnob(pitchSlider_, pitchLabel_, "PITCH", -24.0, 24.0, 0.1, " st");
     setupKnob(panSlider_, panLabel_, "PAN", -1.0, 1.0, 0.01, "");
-    setupKnob(attackSlider_, attackLabel_, "ATTACK", 0.0, 1000.0, 1.0, " ms");
-    setupKnob(releaseSlider_, releaseLabel_, "RELEASE", 1.0, 3000.0, 1.0, " ms");
 
     for (auto* toggle : { &oneShotButton_, &loopButton_, &reverseButton_, &stretchButton_ })
     {
@@ -181,7 +180,7 @@ void WaveformEditorComponent::setupKnob(
     const juce::String& suffix)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 18);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 17);
     slider.setRange(minVal, maxVal, step);
     slider.setTextValueSuffix(suffix);
     slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
@@ -283,6 +282,118 @@ void WaveformEditorComponent::showColorMenu()
     });
 }
 
+int WaveformEditorComponent::getFxSlotAtPosition(juce::Point<int> pos) const noexcept
+{
+    for (std::size_t i = 0; i < rokaj::dsp::kFxSlotsPerPad; ++i)
+    {
+        if (fxSlotBounds_[i].contains(pos))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void WaveformEditorComponent::showFxSlotMenu(std::size_t padIndex, std::size_t slotIndex, juce::Point<int> screenPos)
+{
+    auto& host = processor_.getPluginHost();
+    const auto info = host.getFxSlotInfo(padIndex, slotIndex);
+
+    juce::PopupMenu menu;
+    if (info.kind == rokaj::host::FxSlotKind::Vst3)
+    {
+        menu.addItem(1, "Open Plugin GUI");
+        menu.addItem(2, info.bypassed ? "Enable FX" : "Bypass FX");
+        menu.addItem(3, "Remove FX");
+        menu.addSeparator();
+    }
+    else if (info.kind == rokaj::host::FxSlotKind::BuiltIn)
+    {
+        juce::PopupMenu mixMenu;
+        mixMenu.addItem(21, "25% Wet", true, std::abs(info.builtInMix - 0.25f) < 0.08f);
+        mixMenu.addItem(22, "50% Wet", true, std::abs(info.builtInMix - 0.50f) < 0.08f);
+        mixMenu.addItem(23, "75% Wet", true, std::abs(info.builtInMix - 0.75f) < 0.08f);
+        mixMenu.addItem(24, "100% Wet", true, info.builtInMix > 0.90f);
+        menu.addSubMenu("Mix (" + juce::String(static_cast<int>(info.builtInMix * 100.0f)) + "%)", mixMenu);
+        menu.addItem(2, info.bypassed ? "Enable FX" : "Bypass FX");
+        menu.addItem(3, "Remove FX");
+        menu.addSeparator();
+    }
+
+    // Quick insert submenu (Built-in + discovered VST3 effects)
+    juce::PopupMenu builtInMenu;
+    builtInMenu.addItem(101, "Chorus");
+    builtInMenu.addItem(102, "Flanger");
+    builtInMenu.addItem(103, "Tape Drive");
+    builtInMenu.addItem(104, "Stereo Delay");
+    builtInMenu.addItem(105, "Room Reverb");
+    builtInMenu.addItem(106, "Auto-Pan");
+    menu.addSubMenu("Load Built-In FX", builtInMenu);
+
+    const auto known = host.getKnownPlugins();
+    juce::Array<juce::PluginDescription> vstEffects;
+    for (const auto& d : known)
+    {
+        if (!d.isInstrument)
+            vstEffects.add(d);
+    }
+
+    if (!vstEffects.isEmpty())
+    {
+        juce::PopupMenu vstMenu;
+        for (int i = 0; i < vstEffects.size() && i < 200; ++i)
+            vstMenu.addItem(200 + i, vstEffects[i].name);
+        menu.addSubMenu("Load VST3 Effect", vstMenu);
+    }
+
+    menu.showMenuAsync(
+        juce::PopupMenu::Options {}.withTargetScreenArea({ screenPos.x, screenPos.y, 1, 1 }),
+        [this, padIndex, slotIndex, info, vstEffects](int choice) {
+            auto& h = processor_.getPluginHost();
+            if (choice == 1)
+            {
+                h.openFxSlotEditor(padIndex, slotIndex);
+                return;
+            }
+            if (choice == 2)
+            {
+                h.setSlotBypassed(padIndex, slotIndex, !info.bypassed);
+                repaint();
+                if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice == 3)
+            {
+                h.clearFxSlot(padIndex, slotIndex);
+                repaint();
+                if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice >= 21 && choice <= 24)
+            {
+                const float mixes[4] = { 0.25f, 0.50f, 0.75f, 1.0f };
+                h.setBuiltInSlotMix(padIndex, slotIndex, mixes[choice - 21]);
+                repaint();
+                return;
+            }
+            if (choice >= 101 && choice <= 106)
+            {
+                const auto fxType = static_cast<rokaj::dsp::BuiltInFxType>(choice - 100);
+                h.loadBuiltInFxToSlot(padIndex, slotIndex, fxType, 0.6f);
+                repaint();
+                if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice >= 200 && (choice - 200) < vstEffects.size())
+            {
+                juce::String err;
+                if (h.loadVst3FxToSlot(padIndex, slotIndex, vstEffects[choice - 200], err))
+                {
+                    repaint();
+                    if (onPadModified) onPadModified();
+                }
+            }
+        });
+}
+
 void WaveformEditorComponent::syncFromSelectedPad()
 {
     suppressCallbacks_ = true;
@@ -292,15 +403,22 @@ void WaveformEditorComponent::syncFromSelectedPad()
     const int localNum = static_cast<int>((pad % rokaj::dsp::kPadsPerBank) + 1);
     const auto sample = processor_.getPadSampleCopy(pad);
     const auto s = processor_.getPadSettingsCopy(pad);
+    const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(pad);
 
     colorButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(s.colourArgb));
 
     const juce::String padTag = juce::String::charToString(static_cast<juce::juce_wchar>(bankChar)) + juce::String(localNum);
     if (sample && !sample->empty())
     {
-        titleLabel_.setText(padTag + "  •  " + juce::String(sample->name), juce::dontSendNotification);
+        const juce::String suffix = instInfo.loaded ? (" + [VSTi: " + instInfo.name + "]") : "";
+        titleLabel_.setText(padTag + "  •  " + juce::String(sample->name) + suffix, juce::dontSendNotification);
         const double dur = static_cast<double>(sample->numSamples()) / std::max(1.0, sample->sampleRate);
         infoLabel_.setText(juce::String(dur, 2) + " s | " + juce::String(static_cast<int>(sample->sampleRate)) + " Hz", juce::dontSendNotification);
+    }
+    else if (instInfo.loaded)
+    {
+        titleLabel_.setText(padTag + "  •  VSTi: " + instInfo.name, juce::dontSendNotification);
+        infoLabel_.setText("VST3 Instrument", juce::dontSendNotification);
     }
     else
     {
@@ -311,8 +429,6 @@ void WaveformEditorComponent::syncFromSelectedPad()
     gainSlider_.setValue(s.gainDb, juce::dontSendNotification);
     pitchSlider_.setValue(s.pitchSemitones, juce::dontSendNotification);
     panSlider_.setValue(s.pan, juce::dontSendNotification);
-    attackSlider_.setValue(s.attackMs, juce::dontSendNotification);
-    releaseSlider_.setValue(s.releaseMs, juce::dontSendNotification);
 
     oneShotButton_.setToggleState(s.oneShot, juce::dontSendNotification);
     oneShotButton_.setButtonText(s.oneShot ? "1-SHOT" : "HOLD");
@@ -342,8 +458,6 @@ void WaveformEditorComponent::pushSettingsToProcessor()
     s.gainDb = static_cast<float>(gainSlider_.getValue());
     s.pitchSemitones = static_cast<float>(pitchSlider_.getValue());
     s.pan = static_cast<float>(panSlider_.getValue());
-    s.attackMs = static_cast<float>(attackSlider_.getValue());
-    s.releaseMs = static_cast<float>(releaseSlider_.getValue());
     s.oneShot = oneShotButton_.getToggleState();
     oneShotButton_.setButtonText(s.oneShot ? "1-SHOT" : "HOLD");
     s.loop = loopButton_.getToggleState();
@@ -392,6 +506,7 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
     const std::size_t pad = processor_.getSelectedPad();
     const auto sample = processor_.getPadSampleCopy(pad);
     const auto s = processor_.getPadSettingsCopy(pad);
+    const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(pad);
 
     g.setColour(colours::border.withAlpha(0.5f));
     g.drawHorizontalLine(static_cast<int>(wf.getCentreY()), wf.getX() + 4.0f, wf.getRight() - 4.0f);
@@ -486,15 +601,111 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
 
         g.restoreState();
     }
+    else if (instInfo.loaded)
+    {
+        g.setColour(juce::Colour(0xffc084fc));
+        g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+        g.drawText("VST3 Instrument: " + instInfo.name, wf.withTrimmedBottom(20.0f), juce::Justification::centred);
+        g.setColour(colours::textMuted);
+        g.setFont(juce::Font(juce::FontOptions(11.0f)));
+        g.drawText("Click here to open plugin GUI · Play pad or piano keys", wf.withTrimmedTop(24.0f), juce::Justification::centred);
+    }
     else
     {
         g.setColour(colours::textMuted.withAlpha(0.7f));
-        g.setFont(juce::Font(juce::FontOptions(12.5f)));
-        g.drawText("Drag & drop WAV/MP3/FLAC onto a pad or click Load / Record", wf, juce::Justification::centred);
+        g.setFont(juce::Font(juce::FontOptions(12.0f)));
+        g.drawText("Drag sample or VST3 instrument from browser, or click Load", wf, juce::Justification::centred);
     }
 
-    g.setColour(colours::border);
-    g.drawRoundedRectangle(wf, 7.0f, 1.0f);
+    g.setColour(dragHoverWaveform_ ? colours::accentBright : colours::border);
+    g.drawRoundedRectangle(wf, 7.0f, dragHoverWaveform_ ? 2.2f : 1.0f);
+
+    // 4 Per-Pad FX Insert Slots Rack
+    if (!fxRackBounds_.isEmpty())
+    {
+        const auto rack = fxRackBounds_.toFloat();
+        g.setColour(colours::bgDark);
+        g.fillRoundedRectangle(rack, 6.0f);
+        g.setColour(colours::border);
+        g.drawRoundedRectangle(rack.reduced(0.5f), 6.0f, 1.0f);
+
+        const char bankChar = static_cast<char>('A' + (pad / rokaj::dsp::kPadsPerBank));
+        const int localNum = static_cast<int>((pad % rokaj::dsp::kPadsPerBank) + 1);
+        const juce::String rackTitle = "PAD "
+            + juce::String::charToString(static_cast<juce::juce_wchar>(bankChar))
+            + juce::String(localNum)
+            + " FX SLOTS  (DRAG FROM BROWSER)";
+        g.setColour(colours::textMuted);
+        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+        g.drawText(rackTitle, fxRackBounds_.getX() + 6, fxRackBounds_.getY() + 2, fxRackBounds_.getWidth() - 12, 14, juce::Justification::centredLeft);
+
+        for (std::size_t i = 0; i < rokaj::dsp::kFxSlotsPerPad; ++i)
+        {
+            const auto slotR = fxSlotBounds_[i].toFloat();
+            const auto info = processor_.getPluginHost().getFxSlotInfo(pad, i);
+            const bool isHovered = (dragHoverFxSlot_ == static_cast<int>(i));
+            const bool occupied = (info.kind != rokaj::host::FxSlotKind::Empty);
+
+            juce::Colour bgCol = occupied ? juce::Colour(0xff263445) : juce::Colour(0xff141a22);
+            if (occupied && info.bypassed)
+                bgCol = juce::Colour(0xff1c222b);
+            if (isHovered)
+                bgCol = colours::accent.withAlpha(0.32f);
+
+            g.setColour(bgCol);
+            g.fillRoundedRectangle(slotR, 4.0f);
+
+            g.setColour(isHovered ? colours::accentBright : (occupied ? colours::border.brighter(0.25f) : colours::border.withAlpha(0.55f)));
+            g.drawRoundedRectangle(slotR.reduced(0.5f), 4.0f, isHovered ? 1.8f : 1.0f);
+
+            // Slot number pill
+            const juce::Rectangle<float> numPill(slotR.getX() + 4.0f, slotR.getY() + 3.0f, 16.0f, slotR.getHeight() - 6.0f);
+            g.setColour(colours::bezelInner);
+            g.fillRoundedRectangle(numPill, 2.5f);
+            g.setColour(occupied ? colours::accentBright : colours::textMuted.withAlpha(0.65f));
+            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            g.drawText(juce::String(static_cast<int>(i + 1)), numPill, juce::Justification::centred);
+
+            // Power / Active LED dot
+            const float ledD = 6.0f;
+            const float ledX = numPill.getRight() + 5.0f;
+            const float ledY = slotR.getCentreY() - ledD * 0.5f;
+            juce::Colour ledCol = juce::Colour(0xff303844);
+            if (occupied)
+                ledCol = info.bypassed ? colours::accentRed.withAlpha(0.55f) : colours::accentGreen;
+            g.setColour(ledCol);
+            g.fillEllipse(ledX, ledY, ledD, ledD);
+
+            // Right kind/mix badge
+            float textRight = slotR.getRight() - 6.0f;
+            if (occupied)
+            {
+                const juce::String badge = (info.kind == rokaj::host::FxSlotKind::Vst3)
+                    ? "VST3"
+                    : (juce::String(static_cast<int>(info.builtInMix * 100.0f)) + "%");
+                const float bw = 34.0f;
+                const juce::Rectangle<float> badgeR(slotR.getRight() - bw - 4.0f, slotR.getY() + 3.0f, bw, slotR.getHeight() - 6.0f);
+                const auto badgeCol = (info.kind == rokaj::host::FxSlotKind::Vst3) ? colours::accentBright : colours::accentCyan;
+                g.setColour(badgeCol.withAlpha(info.bypassed ? 0.12f : 0.22f));
+                g.fillRoundedRectangle(badgeR, 2.5f);
+                g.setColour(info.bypassed ? colours::textMuted : badgeCol);
+                g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+                g.drawText(badge, badgeR, juce::Justification::centred);
+                textRight = badgeR.getX() - 4.0f;
+            }
+
+            // Slot name
+            const float textX = ledX + ledD + 6.0f;
+            g.setFont(juce::Font(juce::FontOptions(10.5f, occupied ? juce::Font::bold : juce::Font::plain)));
+            g.setColour(occupied
+                ? (info.bypassed ? colours::textMuted : colours::textPrimary)
+                : colours::textMuted.withAlpha(0.50f));
+            const juce::String label = occupied
+                ? info.name
+                : (isHovered ? "Drop to load FX" : "Empty FX Slot");
+            g.drawText(label, juce::Rectangle<float>(textX, slotR.getY(), std::max(10.0f, textRight - textX), slotR.getHeight()), juce::Justification::centredLeft, true);
+        }
+    }
 }
 
 void WaveformEditorComponent::resized()
@@ -531,7 +742,7 @@ void WaveformEditorComponent::resized()
     area.removeFromTop(6);
 
     // Waveform display
-    const int waveH = std::max(104, static_cast<int>(static_cast<float>(area.getHeight()) * 0.38f));
+    const int waveH = std::max(96, static_cast<int>(static_cast<float>(area.getHeight()) * 0.35f));
     waveformBounds_ = area.removeFromTop(waveH);
 
     area.removeFromTop(6);
@@ -564,31 +775,68 @@ void WaveformEditorComponent::resized()
 
     area.removeFromTop(6);
 
-    // 5 Rotary knobs row
-    const int knobW = area.getWidth() / 5;
+    // Bottom split: Left = 3 Knobs (VOLUME, PITCH, PAN), Right = 4 Per-Pad FX Insert Slots
+    const int knobsTotalW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.44f), 162, 234);
+    auto knobsArea = area.removeFromLeft(knobsTotalW);
+    area.removeFromLeft(8);
+    fxRackBounds_ = area;
+
+    const int knobW = knobsArea.getWidth() / 3;
     auto placeKnob = [&](juce::Slider& s, juce::Label& l) {
-        auto col = area.removeFromLeft(knobW).reduced(2, 0);
-        l.setBounds(col.removeFromTop(15));
+        auto col = knobsArea.removeFromLeft(knobW).reduced(2, 0);
+        l.setBounds(col.removeFromTop(14));
         s.setBounds(col);
     };
-
     placeKnob(gainSlider_, gainLabel_);
     placeKnob(pitchSlider_, pitchLabel_);
     placeKnob(panSlider_, panLabel_);
-    placeKnob(attackSlider_, attackLabel_);
-    placeKnob(releaseSlider_, releaseLabel_);
+
+    // 4 stacked per-pad FX slots inside fxRackBounds_
+    auto slotsInner = fxRackBounds_.withTrimmedTop(17).reduced(5, 4);
+    const int gap = 3;
+    const int slotH = std::max(16, (slotsInner.getHeight() - gap * (static_cast<int>(rokaj::dsp::kFxSlotsPerPad) - 1)) / static_cast<int>(rokaj::dsp::kFxSlotsPerPad));
+    for (std::size_t i = 0; i < rokaj::dsp::kFxSlotsPerPad; ++i)
+    {
+        fxSlotBounds_[i] = slotsInner.removeFromTop(slotH);
+        slotsInner.removeFromTop(gap);
+    }
 }
 
 void WaveformEditorComponent::mouseDown(const juce::MouseEvent& event)
 {
+    const std::size_t pad = processor_.getSelectedPad();
+
+    // Check 4 Per-Pad FX Slots first
+    const int fxSlot = getFxSlotAtPosition(event.getPosition());
+    if (fxSlot >= 0)
+    {
+        const auto slotIdx = static_cast<std::size_t>(fxSlot);
+        const auto info = processor_.getPluginHost().getFxSlotInfo(pad, slotIdx);
+
+        if (event.mods.isPopupMenu() || info.kind != rokaj::host::FxSlotKind::Vst3)
+        {
+            showFxSlotMenu(pad, slotIdx, event.getScreenPosition());
+        }
+        else
+        {
+            // Left-click on a loaded VST3 effect opens its native GUI!
+            processor_.getPluginHost().openFxSlotEditor(pad, slotIdx);
+        }
+        return;
+    }
+
     const auto wf = getWaveformArea();
     if (!wf.contains(event.position))
         return;
 
-    const std::size_t pad = processor_.getSelectedPad();
     const auto sample = processor_.getPadSampleCopy(pad);
     if (!sample || sample->empty())
+    {
+        // If pad hosts a VST3 instrument and no sample, clicking waveform area opens VSTi GUI!
+        if (processor_.getPluginHost().getPadInstrumentInfo(pad).loaded)
+            processor_.getPluginHost().openPadInstrumentEditor(pad);
         return;
+    }
 
     if (event.mods.isShiftDown() || event.mods.isMiddleButtonDown() || event.mods.isRightButtonDown())
     {
@@ -658,6 +906,120 @@ void WaveformEditorComponent::mouseWheelMove(const juce::MouseEvent& event, cons
     const float anchor = screenXToNorm(event.position.x, wf);
     const float factor = wheel.deltaY > 0.0f ? 1.25f : 0.8f;
     setZoom(zoom_ * factor, anchor);
+}
+
+bool WaveformEditorComponent::isInterestedInDragSource(const SourceDetails& dragSourceDetails)
+{
+    const juce::String desc = dragSourceDetails.description.toString();
+    return desc.startsWith(drag::kBuiltInFxPrefix)
+        || desc.startsWith(drag::kVstFxPrefix)
+        || desc.startsWith(drag::kSamplePrefix)
+        || desc.startsWith(drag::kVstInstPrefix);
+}
+
+void WaveformEditorComponent::itemDragMove(const SourceDetails& dragSourceDetails)
+{
+    const juce::String desc = dragSourceDetails.description.toString();
+    const auto pos = dragSourceDetails.localPosition;
+    int newSlot = -1;
+    bool newWave = false;
+
+    if (desc.startsWith(drag::kBuiltInFxPrefix) || desc.startsWith(drag::kVstFxPrefix))
+    {
+        newSlot = getFxSlotAtPosition(pos);
+        if (newSlot < 0 && fxRackBounds_.contains(pos))
+            newSlot = processor_.getPluginHost().findFirstEmptyFxSlot(processor_.getSelectedPad());
+    }
+    else if (desc.startsWith(drag::kSamplePrefix) || desc.startsWith(drag::kVstInstPrefix))
+    {
+        newWave = waveformBounds_.contains(pos);
+    }
+
+    if (newSlot != dragHoverFxSlot_ || newWave != dragHoverWaveform_)
+    {
+        dragHoverFxSlot_ = newSlot;
+        dragHoverWaveform_ = newWave;
+        repaint();
+    }
+}
+
+void WaveformEditorComponent::itemDragExit(const SourceDetails&)
+{
+    dragHoverFxSlot_ = -1;
+    dragHoverWaveform_ = false;
+    repaint();
+}
+
+void WaveformEditorComponent::itemDropped(const SourceDetails& dragSourceDetails)
+{
+    const juce::String desc = dragSourceDetails.description.toString();
+    const auto pos = dragSourceDetails.localPosition;
+    const std::size_t pad = processor_.getSelectedPad();
+
+    dragHoverFxSlot_ = -1;
+    dragHoverWaveform_ = false;
+
+    if (desc.startsWith(drag::kBuiltInFxPrefix))
+    {
+        int slot = getFxSlotAtPosition(pos);
+        if (slot < 0)
+            slot = processor_.getPluginHost().findFirstEmptyFxSlot(pad);
+        if (slot >= 0)
+        {
+            const auto fxType = static_cast<rokaj::dsp::BuiltInFxType>(desc.fromFirstOccurrenceOf(drag::kBuiltInFxPrefix, false, false).getIntValue());
+            processor_.getPluginHost().loadBuiltInFxToSlot(pad, static_cast<std::size_t>(slot), fxType, 0.6f);
+            if (onPadModified)
+                onPadModified();
+        }
+    }
+    else if (desc.startsWith(drag::kVstFxPrefix))
+    {
+        int slot = getFxSlotAtPosition(pos);
+        if (slot < 0)
+            slot = processor_.getPluginHost().findFirstEmptyFxSlot(pad);
+        if (slot >= 0)
+        {
+            const juce::String pluginId = desc.fromFirstOccurrenceOf(drag::kVstFxPrefix, false, false);
+            if (const auto pluginDesc = processor_.getPluginHost().findPluginByIdentifier(pluginId))
+            {
+                juce::String err;
+                if (processor_.getPluginHost().loadVst3FxToSlot(pad, static_cast<std::size_t>(slot), *pluginDesc, err))
+                {
+                    if (onPadModified)
+                        onPadModified();
+                }
+            }
+        }
+    }
+    else if (desc.startsWith(drag::kSamplePrefix))
+    {
+        const juce::String path = desc.fromFirstOccurrenceOf(drag::kSamplePrefix, false, false);
+        if (processor_.loadAudioFileToPad(pad, juce::File(path)))
+        {
+            previewSlices_.clear();
+            zoom_ = 1.0f;
+            viewStart_ = 0.0f;
+            syncFromSelectedPad();
+            if (onPadModified)
+                onPadModified();
+        }
+    }
+    else if (desc.startsWith(drag::kVstInstPrefix))
+    {
+        const juce::String pluginId = desc.fromFirstOccurrenceOf(drag::kVstInstPrefix, false, false);
+        if (const auto pluginDesc = processor_.getPluginHost().findPluginByIdentifier(pluginId))
+        {
+            juce::String err;
+            if (processor_.getPluginHost().loadVst3InstrumentToPad(pad, *pluginDesc, err))
+            {
+                syncFromSelectedPad();
+                if (onPadModified)
+                    onPadModified();
+            }
+        }
+    }
+
+    repaint();
 }
 
 } // namespace rokaj::ui

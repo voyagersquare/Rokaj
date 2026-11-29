@@ -3,6 +3,7 @@
 #include "../PluginProcessor.h"
 #include "rokaj/dsp/SampleSlicer.h"
 
+#include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
@@ -11,7 +12,8 @@
 namespace rokaj::ui
 {
 
-class WaveformEditorComponent final : public juce::Component
+class WaveformEditorComponent final : public juce::Component,
+                                      public juce::DragAndDropTarget
 {
 public:
     explicit WaveformEditorComponent(RokajAudioProcessor& processor);
@@ -26,6 +28,12 @@ public:
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+
+    // juce::DragAndDropTarget (per-pad 4 FX slots + sample/VSTi drop on waveform)
+    bool isInterestedInDragSource(const SourceDetails& dragSourceDetails) override;
+    void itemDragMove(const SourceDetails& dragSourceDetails) override;
+    void itemDragExit(const SourceDetails& dragSourceDetails) override;
+    void itemDropped(const SourceDetails& dragSourceDetails) override;
 
 private:
     enum class DragHandle
@@ -42,6 +50,8 @@ private:
     void runAutoChopTransient();
     void showSliceMenu();
     void showColorMenu();
+    void showFxSlotMenu(std::size_t padIndex, std::size_t slotIndex, juce::Point<int> screenPos);
+    [[nodiscard]] int getFxSlotAtPosition(juce::Point<int> pos) const noexcept;
     [[nodiscard]] juce::Rectangle<float> getWaveformArea() const noexcept;
     [[nodiscard]] float normToScreenX(float norm, const juce::Rectangle<float>& wf) const noexcept;
     [[nodiscard]] float screenXToNorm(float x, const juce::Rectangle<float>& wf) const noexcept;
@@ -56,6 +66,10 @@ private:
 
     std::vector<rokaj::dsp::SliceRange> previewSlices_;
     juce::Rectangle<int> waveformBounds_;
+    juce::Rectangle<int> fxRackBounds_;
+    std::array<juce::Rectangle<int>, rokaj::dsp::kFxSlotsPerPad> fxSlotBounds_ {};
+    int dragHoverFxSlot_ = -1;
+    bool dragHoverWaveform_ = false;
 
     juce::Label titleLabel_;
     juce::Label infoLabel_;
@@ -75,17 +89,14 @@ private:
     juce::TextButton applySlicesButton_ { "To Pads" };
     juce::Slider chopSensSlider_;
 
+    // 3 Pad Knobs (Attack/Release removed because they live in the bottom Macro Deck)
     juce::Slider gainSlider_;
     juce::Slider pitchSlider_;
     juce::Slider panSlider_;
-    juce::Slider attackSlider_;
-    juce::Slider releaseSlider_;
 
     juce::Label gainLabel_;
     juce::Label pitchLabel_;
     juce::Label panLabel_;
-    juce::Label attackLabel_;
-    juce::Label releaseLabel_;
 
     juce::TextButton oneShotButton_ { "1-SHOT" };
     juce::TextButton loopButton_ { "LOOP" };

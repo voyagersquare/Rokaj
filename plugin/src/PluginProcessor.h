@@ -1,6 +1,8 @@
 #pragma once
 
 #include "AudioFileIO.h"
+#include "FavoritesManager.h"
+#include "PadPluginHost.h"
 #include "rokaj/dsp/RokajEngine.h"
 #include "rokaj/dsp/SampleSlicer.h"
 
@@ -131,7 +133,13 @@ public:
     bool exportSelectedPadWav(const juce::File& file) const;
     void loadDemoKit();
 
+    bool previewAudioFile(const juce::File& file);
+    void stopPreviewAudio() noexcept { pluginHost_.stopPreviewSample(); }
+
     [[nodiscard]] rokaj::io::AudioFileIO& getFileIO() noexcept { return fileIO_; }
+    [[nodiscard]] rokaj::io::FavoritesManager& getFavorites() noexcept { return favorites_; }
+    [[nodiscard]] rokaj::host::PadPluginHost& getPluginHost() noexcept { return pluginHost_; }
+    [[nodiscard]] const rokaj::host::PadPluginHost& getPluginHost() const noexcept { return pluginHost_; }
     [[nodiscard]] const rokaj::dsp::RokajEngine& getEngine() const noexcept { return engine_; }
     void collectRetiredSamples();
 
@@ -148,6 +156,9 @@ private:
         rokaj::dsp::Pattern pattern;
     };
 
+    static void padInsertTrampoline(void* userData, std::size_t padIndex, float* left, float* right, std::size_t numSamples) noexcept;
+    static void seqTriggerTrampoline(void* userData, std::size_t padIndex, float velocity, int semitoneOffset) noexcept;
+
     void flushPendingSwapsOnAudioThread() noexcept;
     void syncPatternToEngine(std::size_t patternIndex);
     void syncSongChainToEngine();
@@ -155,6 +166,8 @@ private:
 
     rokaj::dsp::RokajEngine engine_ {};
     rokaj::io::AudioFileIO fileIO_ {};
+    rokaj::io::FavoritesManager favorites_ {};
+    rokaj::host::PadPluginHost pluginHost_ {};
 
     double currentSampleRate_ = 48000.0;
 

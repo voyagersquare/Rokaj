@@ -17,6 +17,7 @@ constexpr std::array<int, 16> kPadKeyCodes {
 RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& processor)
     : AudioProcessorEditor(&processor)
     , processor_(processor)
+    , fileBrowser_(processor)
     , padGrid_(processor)
     , waveformEditor_(processor)
     , chromaticKeyboard_(processor)
@@ -312,6 +313,9 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
         toggleRecordToPad(processor_.getSelectedPad(), rokaj::dsp::RecordSource::ResampleMaster);
     };
 
+    fileBrowser_.onDataChanged = [this] { refreshAllViews(); };
+
+    addAndMakeVisible(fileBrowser_);
     addAndMakeVisible(padGrid_);
     addAndMakeVisible(waveformEditor_);
     addAndMakeVisible(chromaticKeyboard_); // Always visible along bottom like Structure 2!
@@ -332,6 +336,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
 RokajAudioProcessorEditor::~RokajAudioProcessorEditor()
 {
     stopTimer();
+    processor_.getPluginHost().closeAllPluginWindows();
     setLookAndFeel(nullptr);
 }
 
@@ -531,7 +536,7 @@ void RokajAudioProcessorEditor::timerCallback()
 
     repaint(masterMeterBounds_);
     repaint(inputMeterBounds_);
-    repaint(rackMeshBounds_);
+    repaint(rackStatusBounds_);
 }
 
 void RokajAudioProcessorEditor::paint(juce::Graphics& g)
@@ -685,27 +690,19 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
         g.drawRoundedRectangle(card, 4.0f, 1.2f);
     }
 
-    // 5. Left Rack Bottom: Authentic Structure 2 Dark Perforated Speaker/Rack Mesh
+    // 5. Left Rack Bottom: File & Plugin Browser Bay + Status Readout
     if (!rackMeshBounds_.isEmpty())
     {
         const auto m = rackMeshBounds_.toFloat();
-        const juce::ColourGradient meshGrad(juce::Colour(0xff262a31), m.getX(), m.getY(), juce::Colour(0xff14171c), m.getX(), m.getBottom(), false);
+        const juce::ColourGradient meshGrad(juce::Colour(0xff202630), m.getX(), m.getY(), juce::Colour(0xff13171d), m.getX(), m.getBottom(), false);
         g.setGradientFill(meshGrad);
         g.fillRoundedRectangle(m, 4.0f);
 
-        // Micro-perforation dot matrix pattern
-        g.setColour(juce::Colours::black.withAlpha(0.45f));
-        for (int py = rackMeshBounds_.getY() + 6; py < rackMeshBounds_.getBottom() - 34; py += 5)
-        {
-            for (int px = rackMeshBounds_.getX() + 6; px < rackMeshBounds_.getRight() - 6; px += 5)
-                g.fillRect(px, py, 2, 2);
-        }
-
-        // Status readout neatly embedded at bottom of mesh bay
+        // Status readout neatly embedded at bottom of browser bay
         g.setColour(textMuted);
         g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
         const juce::String statusTxt = "VOICES: " + juce::String(static_cast<int>(processor_.getEngine().getActiveVoiceCount())) + " / 32  ·  ASIO READY";
-        g.drawText(statusTxt, rackMeshBounds_.getX() + 8, rackMeshBounds_.getBottom() - 24, rackMeshBounds_.getWidth() - 108, 18, juce::Justification::centredLeft);
+        g.drawText(statusTxt, rackStatusBounds_.getX() + 6, rackStatusBounds_.getY() + 3, rackStatusBounds_.getWidth() - 102, 20, juce::Justification::centredLeft);
 
         g.setColour(juce::Colour(0xff3c434e));
         g.drawRoundedRectangle(m, 4.0f, 1.0f);
@@ -891,9 +888,12 @@ void RokajAudioProcessorEditor::resized()
 
     leftBay.removeFromTop(8);
 
-    // Remaining lower-left area: Perforated Rack Mesh + MIDI -> KEYS button
+    // Remaining lower-left area: File & Plugin Browser + Status strip with MIDI -> KEYS button
     rackMeshBounds_ = leftBay;
-    chromaticToggle_.setBounds(rackMeshBounds_.getRight() - 94, rackMeshBounds_.getBottom() - 26, 86, 20);
+    auto browserContainer = rackMeshBounds_;
+    rackStatusBounds_ = browserContainer.removeFromBottom(26);
+    fileBrowser_.setBounds(browserContainer.reduced(4, 4));
+    chromaticToggle_.setBounds(rackStatusBounds_.getRight() - 92, rackStatusBounds_.getY() + 3, 86, 20);
 
     // --- RIGHT MAIN CHASSIS LAYOUT ---
     rightTopBarBounds_ = rightCol.removeFromTop(40);
@@ -971,6 +971,9 @@ void RokajAudioProcessorEditor::resized()
 
 bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 {
+    if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+        return false;
+
     if (key == juce::KeyPress::spaceKey)
     {
         const bool next = !processor_.getEngine().isSequencerPlaying();

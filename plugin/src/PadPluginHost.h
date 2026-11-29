@@ -1,0 +1,167 @@
+#pragma once
+
+#include "rokaj/dsp/PadInsertFx.h"
+#include "rokaj/dsp/SpscQueue.h"
+#include "rokaj/dsp/Types.h"
+
+#include <array>
+#include <atomic>
+#include <functional>
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace rokaj::host
+{
+
+enum class FxSlotKind : int
+{
+    Empty = 0,
+    BuiltIn = 1,
+    Vst3 = 2
+};
+
+struct FxSlotInfo
+{
+    FxSlotKind kind = FxSlotKind::Empty;
+    juce::String name;
+    rokaj::dsp::BuiltInFxType builtInType = rokaj::dsp::BuiltInFxType::None;
+    float builtInMix = 0.6f;
+    bool bypassed = false;
+    juce::String pluginId;
+};
+
+struct PadInstrumentInfo
+{
+    bool loaded = false;
+    juce::String name;
+    juce::String pluginId;
+};
+
+class PadPluginHost final : private juce::Timer
+{
+public:
+    PadPluginHost();
+    ~PadPluginHost() override;
+
+    void prepare(double sampleRate, int maxBlockSize);
+    void setBpm(double bpm) noexcept;
+    void closeAllPluginWindows();
+    void collectRetiredPlugins();
+
+    // Plugin Discovery & Scanning (Windows VST3 + custom folders)
+    void loadKnownPluginsFromDisk();
+    void saveKnownPluginsToDisk() const;
+    void startScan(const juce::FileSearchPath& extraPaths = {});
+    void stopScan();
+    [[nodiscard]] bool isScanning() const noexcept { return scanner_ != nullptr; }
+    [[nodiscard]] juce::String getScanStatusText() const { return scanStatus_; }
+    [[nodiscard]] juce::Array<juce::PluginDescription> getKnownPlugins() const;
+    [[nodiscard]] std::optional<juce::PluginDescription> findPluginByIdentifier(const juce::String& id) const;
+
+    std::function<void()> onPluginListChanged;
+
+    // Per-Pad 4 FX Insert Slots API (message thread)
+    bool loadBuiltInFxToSlot(std::size_t padIndex, std::size_t slotIndex, rokaj::dsp::BuiltInFxType type, float mix = 0.6f);
+    bool loadVst3FxToSlot(std::size_t padIndex, std::size_t slotIndex, const juce::PluginDescription& desc, juce::String& outError);
+    void setSlotBypassed(std::size_t padIndex, std::size_t slotIndex, bool bypassed);
+    void setBuiltInSlotMix(std::size_t padIndex, std::size_t slotIndex, float mix);
+    void clearFxSlot(std::size_t padIndex, std::size_t slotIndex);
+    void openFxSlotEditor(std::size_t padIndex, std::size_t slotIndex);
+    [[nodiscard]] FxSlotInfo getFxSlotInfo(std::size_t padIndex, std::size_t slotIndex) const;
+    [[nodiscard]] int findFirstEmptyFxSlot(std::size_t padIndex) const;
+
+    // Per-Pad VST3 Instrument API (message thread)
+    bool loadVst3InstrumentToPad(std::size_t padIndex, const juce::PluginDescription& desc, juce::String& outError);
+    void clearPadInstrument(std::size_t padIndex);
+    void openPadInstrumentEditor(std::size_t padIndex);
+    [[nodiscard]] PadInstrumentInfo getPadInstrumentInfo(std::size_t padIndex) const;
+
+    // Swap all FX slots & instrument when two pads are swapped
+    void swapPads(std::size_t padA, std::size_t padB);
+
+    // Send real-time MIDI NoteOn/NoteOff to a pad's hosted VST3 Instrument (lock-free)
+    void enqueuePadMidiNote(std::size_t padIndex, bool isNoteOn, int midiNote, float velocity) noexcept;
+
+    // Sample Browser Audition Preview
+    void startPreviewSample(rokaj::dsp::SampleBufferPtr sample);
+    void stopPreviewSample() noexcept;
+    void renderPreviewIntoOutput(float* outL, float* outR, std::size_t numSamples) noexcept;
+
+    // Audio-thread processing (real-time safe, uses tryEnter on per-pad spinlock)
+    void buildForceActiveMask(std::array<bool, rokaj::dsp::kTotalPads>& outMask) const noexcept;
+    void processPadInsertsAndInstrument(std::size_t padIndex, float* left, float* right, std::size_t numSamples) noexcept;
+
+private:
+    struct PadMidiMsg
+    {
+        bool isNoteOn = true;
+        int noteNumber = 60;
+        float velocity = 0.9f;
+    };
+
+    struct FxSlotRuntime
+    {
+        FxSlotKind kind = FxSlotKind::Empty;
+        juce::String name;
+        juce::String pluginId;
+        bool bypassed = false;
+        rokaj::dsp::PadInsertFx builtIn;
+        std::shared_ptr<juce::AudioPluginInstance> vst;
+    };
+
+    struct PadRackRuntime
+    {
+        juce::SpinLock lock;
+        std::array<FxSlotRuntime, rokaj::dsp::kFxSlotsPerPad> slots {};
+        std::shared_ptr<juce::AudioPluginInstance> instrument;
+        juce::String instrumentName;
+        juce::String instrumentId;
+        rokaj::dsp::SpscQueue<PadMidiMsg, 64> midiQueue {};
+        int activeAutoOffCountdown = 0;
+        int lastAutoOffNote = -1;
+        std::atomic<bool> hasActiveProcessing { false };
+    };
+
+    class PluginEditorWindow;
+
+    void timerCallback() override;
+    void refreshPadActiveFlag(std::size_t padIndex);
+    void closeEditorWindowForKey(const juce::String& key);
+    void openEditorWindowForInstance(const juce::String& key, const juce::String& title, const std::shared_ptr<juce::AudioPluginInstance>& instance);
+
+    double sampleRate_ = 48000.0;
+    int maxBlockSize_ = 512;
+    double bpm_ = 120.0;
+
+    juce::AudioPluginFormatManager formatManager_;
+    juce::KnownPluginList knownPlugins_;
+    std::unique_ptr<juce::PluginDirectoryScanner> scanner_;
+    int scanFormatIndex_ = 0;
+    juce::FileSearchPath scanSearchPath_;
+    juce::String scanStatus_;
+
+    std::array<PadRackRuntime, rokaj::dsp::kTotalPads> pads_ {};
+    juce::AudioBuffer<float> pluginScratchBuffer_;
+    juce::MidiBuffer pluginScratchMidi_;
+
+    juce::SpinLock retiredLock_;
+    std::vector<std::shared_ptr<juce::AudioPluginInstance>> retiredPlugins_;
+
+    struct EditorWindowEntry
+    {
+        juce::String key;
+        std::unique_ptr<PluginEditorWindow> window;
+    };
+    std::vector<EditorWindowEntry> editorWindows_;
+
+    // Sample preview player state
+    juce::SpinLock previewLock_;
+    rokaj::dsp::SampleBufferPtr previewSample_;
+    double previewPos_ = 0.0;
+    std::atomic<bool> previewActive_ { false };
+};
+
+} // namespace rokaj::host

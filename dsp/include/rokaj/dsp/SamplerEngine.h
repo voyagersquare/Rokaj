@@ -35,11 +35,20 @@ public:
     void stopPad(std::size_t padIndex) noexcept;
     void stopAllVoices() noexcept;
 
+    using PadInsertCallback = void(*)(void* userData, std::size_t padIndex, float* left, float* right, std::size_t numSamples) noexcept;
+
     // Direct additive stereo mix (no per-pad mixer FX)
     void renderBlock(float* outputL, float* outputR, std::size_t numSamples) noexcept;
 
-    // Render active voices grouped per pad through MixerBus (3-band EQ, Comp, Mute/Solo, Delay/Reverb sends)
-    void renderBlockWithMixer(MixerBus& mixer, float* masterL, float* masterR, std::size_t numSamples) noexcept;
+    // Render active voices grouped per pad through optional insert FX callback + MixerBus
+    void renderBlockWithMixer(
+        MixerBus& mixer,
+        float* masterL,
+        float* masterR,
+        std::size_t numSamples,
+        PadInsertCallback insertCallback = nullptr,
+        void* insertUserData = nullptr,
+        const std::array<bool, kTotalPads>* forceActivePads = nullptr) noexcept;
 
     // Thread-safe telemetry for UI rendering
     [[nodiscard]] bool isPadPlaying(std::size_t padIndex) const noexcept;

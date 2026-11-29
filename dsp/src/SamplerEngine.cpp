@@ -387,7 +387,14 @@ void SamplerEngine::renderBlock(float* outputL, float* outputR, std::size_t numS
     updateTelemetry();
 }
 
-void SamplerEngine::renderBlockWithMixer(MixerBus& mixer, float* masterL, float* masterR, std::size_t numSamples) noexcept
+void SamplerEngine::renderBlockWithMixer(
+    MixerBus& mixer,
+    float* masterL,
+    float* masterR,
+    std::size_t numSamples,
+    PadInsertCallback insertCallback,
+    void* insertUserData,
+    const std::array<bool, kTotalPads>* forceActivePads) noexcept
 {
     if (numSamples == 0 || masterL == nullptr || masterR == nullptr)
         return;
@@ -409,8 +416,10 @@ void SamplerEngine::renderBlockWithMixer(MixerBus& mixer, float* masterL, float*
         }
     }
 
-    // Track which pads actually have active voices right now
     std::array<bool, kTotalPads> activePads {};
+    if (forceActivePads != nullptr)
+        activePads = *forceActivePads;
+
     for (const auto& voice : voices_)
     {
         if (voice.active && voice.padIndex < kTotalPads)
@@ -435,6 +444,9 @@ void SamplerEngine::renderBlockWithMixer(MixerBus& mixer, float* masterL, float*
                 if (voice.active && voice.padIndex == p)
                     renderVoice(voice, padScratchL_.data(), padScratchR_.data(), n);
             }
+
+            if (insertCallback != nullptr)
+                insertCallback(insertUserData, p, padScratchL_.data(), padScratchR_.data(), n);
 
             mixer.processPadStrip(
                 p,

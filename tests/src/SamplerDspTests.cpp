@@ -1,4 +1,5 @@
 #include "rokaj/dsp/MixerBus.h"
+#include "rokaj/dsp/PadInsertFx.h"
 #include "rokaj/dsp/PatternSequencer.h"
 #include "rokaj/dsp/PerformFx.h"
 #include "rokaj/dsp/RokajEngine.h"
@@ -619,4 +620,31 @@ TEST_CASE("Per-pad Cutoff filter and Dirt are completely isolated between pads",
     REQUIRE(pad0FilterRms < dryRms * 0.25f);
     REQUIRE(maxDirtDiff > 0.1f);
     REQUIRE(pad1Rms == Approx(dryRms).margin(1e-3f));
+}
+
+TEST_CASE("PadInsertFx built-in per-pad effects process cleanly and respect bypass", "[dsp][insertfx]")
+{
+    PadInsertFx fx;
+    fx.prepare(48000.0);
+    fx.setBpm(120.0);
+    fx.setMix(0.8f);
+    fx.setType(BuiltInFxType::TapeDrive);
+
+    auto sine = makeSineSample(1024, 440.0, 48000.0);
+    std::vector<float> l = sine->left;
+    std::vector<float> r = sine->right;
+    fx.process(l.data(), r.data(), l.size());
+
+    float maxDiff = 0.0f;
+    for (std::size_t i = 0; i < l.size(); ++i)
+        maxDiff = std::max(maxDiff, std::abs(l[i] - sine->left[i]));
+    REQUIRE(maxDiff > 0.05f);
+
+    // Bypass passes dry signal untouched
+    fx.setBypassed(true);
+    l = sine->left;
+    r = sine->right;
+    fx.process(l.data(), r.data(), l.size());
+    for (std::size_t i = 0; i < l.size(); ++i)
+        REQUIRE(l[i] == Approx(sine->left[i]).margin(1e-6f));
 }

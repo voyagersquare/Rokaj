@@ -10,7 +10,8 @@ namespace rokaj::ui
 {
 
 class PadGridComponent final : public juce::Component,
-                               public juce::FileDragAndDropTarget
+                               public juce::FileDragAndDropTarget,
+                               public juce::DragAndDropTarget
 {
 public:
     explicit PadGridComponent(RokajAudioProcessor& processor);
@@ -27,11 +28,17 @@ public:
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
 
-    // FileDragAndDropTarget
+    // FileDragAndDropTarget (OS Explorer drag-and-drop)
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    // DragAndDropTarget (Internal File & Plugin Browser drag-and-drop)
+    bool isInterestedInDragSource(const SourceDetails& dragSourceDetails) override;
+    void itemDragMove(const SourceDetails& dragSourceDetails) override;
+    void itemDragExit(const SourceDetails& dragSourceDetails) override;
+    void itemDropped(const SourceDetails& dragSourceDetails) override;
 
     static const char* getShortcutLabel(std::size_t localIndex) noexcept;
 

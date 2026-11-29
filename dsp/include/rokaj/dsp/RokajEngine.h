@@ -88,12 +88,18 @@ public:
 
     std::size_t drainRecordedFrames(std::vector<float>& outLeft, std::vector<float>& outRight);
 
+    using PadTriggerCallback = void(*)(void* userData, std::size_t padIndex, float velocity, int semitoneOffset) noexcept;
+
     void process(
         const float* inputL,
         const float* inputR,
         float* outputL,
         float* outputR,
-        std::size_t numSamples) noexcept;
+        std::size_t numSamples,
+        SamplerEngine::PadInsertCallback insertCallback = nullptr,
+        void* insertUserData = nullptr,
+        const std::array<bool, kTotalPads>* forceActivePads = nullptr,
+        PadTriggerCallback seqTriggerCallback = nullptr) noexcept;
 
     [[nodiscard]] SampleBuffer renderPatternOffline(std::size_t patternIndex, double sampleRate) const;
     [[nodiscard]] SampleBuffer renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate) const;

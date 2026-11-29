@@ -1,4 +1,5 @@
 #include "PadGridComponent.h"
+#include "FilePluginBrowserComponent.h"
 #include "RokajLookAndFeel.h"
 
 #include <algorithm>
@@ -89,7 +90,18 @@ void PadGridComponent::paint(juce::Graphics& g)
         const auto rect = getPadBounds(local);
         const auto sample = processor_.getPadSampleCopy(padIdx);
         const auto settings = processor_.getPadSettingsCopy(padIdx);
+        const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(padIdx);
         const bool hasSample = (sample != nullptr && !sample->empty());
+        const bool hasInst = instInfo.loaded;
+        const bool hasContent = hasSample || hasInst;
+        int activeFxCount = 0;
+        for (std::size_t s = 0; s < rokaj::dsp::kFxSlotsPerPad; ++s)
+        {
+            const auto fxInfo = processor_.getPluginHost().getFxSlotInfo(padIdx, s);
+            if (fxInfo.kind != rokaj::host::FxSlotKind::Empty && !fxInfo.bypassed)
+                ++activeFxCount;
+        }
+
         const bool isSelected = (padIdx == selectedPad);
         const bool isPlaying = processor_.getEngine().isPadPlaying(padIdx);
         const bool isRecording = (recordingPad == static_cast<int>(padIdx));
@@ -98,7 +110,7 @@ void PadGridComponent::paint(juce::Graphics& g)
         const bool isSwapTarget = (swapSourcePad_ >= 0 && swapTargetLocalPad_ == static_cast<int>(local) && !isSwapSource);
 
         const juce::Colour padCol(settings.colourArgb);
-        juce::Colour fillCol = hasSample ? padCol.withAlpha(settings.mute ? 0.08f : 0.24f) : colours::bgCard;
+        juce::Colour fillCol = hasContent ? padCol.withAlpha(settings.mute ? 0.08f : 0.24f) : colours::bgCard;
         if (isPlaying)
             fillCol = padCol.withAlpha(0.62f);
         if (isRecording)
@@ -111,9 +123,9 @@ void PadGridComponent::paint(juce::Graphics& g)
         g.setColour(fillCol);
         g.fillRoundedRectangle(rect, 9.0f);
 
-        if (hasSample || isRecording)
+        if (hasContent || isRecording)
         {
-            g.setColour(isRecording ? colours::accentRed : padCol.withAlpha(settings.mute ? 0.35f : 1.0f));
+            g.setColour(isRecording ? colours::accentRed : (hasInst && !hasSample ? juce::Colour(0xffc084fc) : padCol.withAlpha(settings.mute ? 0.35f : 1.0f)));
             g.fillRoundedRectangle(rect.getX() + 2.0f, rect.getY() + 2.0f, rect.getWidth() - 4.0f, 4.0f, 2.0f);
         }
 
@@ -155,6 +167,12 @@ void PadGridComponent::paint(juce::Graphics& g)
                     g.fillRect(px - 1.0f, waveRect.getY(), 2.0f, waveRect.getHeight());
                 }
             }
+        }
+        else if (hasInst)
+        {
+            g.setColour(juce::Colour(0xffc084fc).withAlpha(0.85f));
+            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+            g.drawText("VST3 INST", rect.reduced(8.0f, 24.0f), juce::Justification::centred);
         }
 
         // Border highlight
@@ -200,9 +218,9 @@ void PadGridComponent::paint(juce::Graphics& g)
             rect.reduced(7.0f, 7.0f).removeFromTop(16.0f),
             juce::Justification::topRight);
 
-        // Bottom sample name
+        // Bottom sample / instrument name
         const auto labelArea = rect.reduced(6.0f, 6.0f).removeFromBottom(18.0f);
-        g.setFont(juce::Font(juce::FontOptions(11.5f, hasSample ? juce::Font::bold : juce::Font::plain)));
+        g.setFont(juce::Font(juce::FontOptions(11.5f, hasContent ? juce::Font::bold : juce::Font::plain)));
         if (isRecording)
         {
             g.setColour(juce::Colours::white);
@@ -218,13 +236,18 @@ void PadGridComponent::paint(juce::Graphics& g)
             g.setColour(settings.mute ? colours::textMuted : colours::textPrimary);
             g.drawText(juce::String(sample->name), labelArea, juce::Justification::centred, true);
         }
+        else if (hasInst)
+        {
+            g.setColour(settings.mute ? colours::textMuted : juce::Colour(0xffe9d5ff));
+            g.drawText(instInfo.name, labelArea, juce::Justification::centred, true);
+        }
         else
         {
             g.setColour(colours::textMuted.withAlpha(0.5f));
-            g.drawText("Drop WAV/MP3", labelArea, juce::Justification::centred);
+            g.drawText("Drop Sample/VSTi", labelArea, juce::Justification::centred);
         }
 
-        // Status pills (Choke / Sync / Mute / Solo)
+        // Status pills (FX / VSTi / Choke / Sync / Mute / Solo)
         float badgeX = rect.getRight() - 6.0f;
         auto drawBadge = [&](const juce::String& text, juce::Colour col, float width) {
             badgeX -= width;
@@ -237,6 +260,10 @@ void PadGridComponent::paint(juce::Graphics& g)
             badgeX -= 3.0f;
         };
 
+        if (activeFxCount > 0)
+            drawBadge("FX" + juce::String(activeFxCount), colours::accentBright, 22.0f);
+        if (hasInst)
+            drawBadge("VSTi", juce::Colour(0xffc084fc), 26.0f);
         if (settings.chokeGroup > 0 && hasSample)
             drawBadge("C" + juce::String(settings.chokeGroup), colours::accentAmber, 18.0f);
         if (settings.stretchEnabled && hasSample)
@@ -387,6 +414,93 @@ void PadGridComponent::filesDropped(const juce::StringArray& files, int x, int y
     repaint();
 }
 
+bool PadGridComponent::isInterestedInDragSource(const SourceDetails& dragSourceDetails)
+{
+    const juce::String desc = dragSourceDetails.description.toString();
+    return desc.startsWith(drag::kSamplePrefix)
+        || desc.startsWith(drag::kVstInstPrefix)
+        || desc.startsWith(drag::kBuiltInFxPrefix)
+        || desc.startsWith(drag::kVstFxPrefix);
+}
+
+void PadGridComponent::itemDragMove(const SourceDetails& dragSourceDetails)
+{
+    const int local = getLocalPadAtPosition(dragSourceDetails.localPosition);
+    if (local != dragHoverLocalPad_)
+    {
+        dragHoverLocalPad_ = local;
+        repaint();
+    }
+}
+
+void PadGridComponent::itemDragExit(const SourceDetails&)
+{
+    dragHoverLocalPad_ = -1;
+    repaint();
+}
+
+void PadGridComponent::itemDropped(const SourceDetails& dragSourceDetails)
+{
+    dragHoverLocalPad_ = -1;
+    const int local = getLocalPadAtPosition(dragSourceDetails.localPosition);
+    if (local < 0)
+    {
+        repaint();
+        return;
+    }
+
+    const std::size_t padIdx = processor_.getActiveBank() * rokaj::dsp::kPadsPerBank + static_cast<std::size_t>(local);
+    const juce::String desc = dragSourceDetails.description.toString();
+    bool changed = false;
+
+    if (desc.startsWith(drag::kSamplePrefix))
+    {
+        const juce::String path = desc.fromFirstOccurrenceOf(drag::kSamplePrefix, false, false);
+        changed = processor_.loadAudioFileToPad(padIdx, juce::File(path));
+    }
+    else if (desc.startsWith(drag::kVstInstPrefix))
+    {
+        const juce::String pluginId = desc.fromFirstOccurrenceOf(drag::kVstInstPrefix, false, false);
+        if (const auto pluginDesc = processor_.getPluginHost().findPluginByIdentifier(pluginId))
+        {
+            juce::String err;
+            changed = processor_.getPluginHost().loadVst3InstrumentToPad(padIdx, *pluginDesc, err);
+        }
+    }
+    else if (desc.startsWith(drag::kBuiltInFxPrefix))
+    {
+        const int slot = processor_.getPluginHost().findFirstEmptyFxSlot(padIdx);
+        if (slot >= 0)
+        {
+            const auto fxType = static_cast<rokaj::dsp::BuiltInFxType>(desc.fromFirstOccurrenceOf(drag::kBuiltInFxPrefix, false, false).getIntValue());
+            changed = processor_.getPluginHost().loadBuiltInFxToSlot(padIdx, static_cast<std::size_t>(slot), fxType, 0.6f);
+        }
+    }
+    else if (desc.startsWith(drag::kVstFxPrefix))
+    {
+        const int slot = processor_.getPluginHost().findFirstEmptyFxSlot(padIdx);
+        if (slot >= 0)
+        {
+            const juce::String pluginId = desc.fromFirstOccurrenceOf(drag::kVstFxPrefix, false, false);
+            if (const auto pluginDesc = processor_.getPluginHost().findPluginByIdentifier(pluginId))
+            {
+                juce::String err;
+                changed = processor_.getPluginHost().loadVst3FxToSlot(padIdx, static_cast<std::size_t>(slot), *pluginDesc, err);
+            }
+        }
+    }
+
+    if (changed)
+    {
+        processor_.setSelectedPad(padIdx);
+        if (onPadSelected)
+            onPadSelected(padIdx);
+        if (onSamplesChanged)
+            onSamplesChanged();
+    }
+    repaint();
+}
+
 void PadGridComponent::openFileChooserForPad(std::size_t padIndex)
 {
     fileChooser_ = std::make_unique<juce::FileChooser>(
@@ -414,8 +528,16 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
     for (std::size_t i = 0; i < kColorPresets.size(); ++i)
         colorMenu.addItem(100 + static_cast<int>(i), kColorPresets[i].name);
 
+    const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(padIndex);
+
     juce::PopupMenu menu;
     menu.addItem(1, "Load Audio File (WAV/MP3/FLAC)...");
+    if (instInfo.loaded)
+    {
+        menu.addSeparator();
+        menu.addItem(7, "Open VST3 Instrument GUI (" + instInfo.name + ")");
+        menu.addItem(8, "Unload VST3 Instrument");
+    }
     menu.addSeparator();
     menu.addItem(2, "Record Mic / Input to Pad");
     menu.addItem(3, "Resample Master to Pad");
@@ -423,7 +545,7 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
     menu.addSubMenu("Pad Color", colorMenu);
     menu.addItem(4, "Normalize Sample");
     menu.addItem(5, "Duplicate to Next Empty Pad");
-    menu.addItem(6, "Clear Pad");
+    menu.addItem(6, "Clear Pad Sample");
 
     menu.showMenuAsync(juce::PopupMenu::Options {}, [this, padIndex](int result) {
         if (result >= 100 && result < 100 + static_cast<int>(kColorPresets.size()))
@@ -471,6 +593,15 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
                 break;
             case 6:
                 processor_.clearPad(padIndex);
+                if (onSamplesChanged)
+                    onSamplesChanged();
+                repaint();
+                break;
+            case 7:
+                processor_.getPluginHost().openPadInstrumentEditor(padIndex);
+                break;
+            case 8:
+                processor_.getPluginHost().clearPadInstrument(padIndex);
                 if (onSamplesChanged)
                     onSamplesChanged();
                 repaint();
