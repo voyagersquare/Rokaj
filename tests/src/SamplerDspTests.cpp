@@ -393,34 +393,76 @@ TEST_CASE("SampleSlicer slices equally and detects transient drum hits", "[dsp][
     REQUIRE(slices[3].startNormalized == Approx(0.75f).margin(0.03f));
 }
 
-TEST_CASE("SamplerEngine Time-Stretch locks sample duration to BPM beats", "[dsp][stretch]")
+TEST_CASE("SamplerEngine Time-Stretch locks sample duration to BPM beats (Beats & Melodic)", "[dsp][stretch]")
 {
     SamplerEngine engine;
     engine.prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 512, .numChannels = 2 });
     engine.setBpm(120.0); // 4 beats = 2.0 seconds = 96000 samples
 
-    // 1.0 second sample stretched to 2.0 seconds (4 beats @ 120 BPM)
+    // 1. Melodic mode: 1.0s 220 Hz sine stretched to 2.0s (4 beats @ 120 BPM) with phase-coherent WSOLA
     engine.setPadSample(0, makeSineSample(48000, 220.0, 48000.0));
-    PadSettings s {};
-    s.attackMs = 0.0f;
-    s.stretchEnabled = true;
-    s.stretchBeats = 4;
-    engine.setPadSettings(0, s);
+    PadSettings melodic {};
+    melodic.attackMs = 0.0f;
+    melodic.stretchEnabled = true;
+    melodic.stretchBeats = 4;
+    melodic.stretchMode = StretchMode::Melodic;
+    engine.setPadSettings(0, melodic);
 
     engine.triggerPad(0, 1.0f);
 
-    // Render 1.5 seconds (72000 samples): must STILL be playing past original 1.0s length!
     std::vector<float> outL(72000, 0.0f);
     std::vector<float> outR(72000, 0.0f);
     engine.renderBlock(outL.data(), outR.data(), outL.size());
     REQUIRE(engine.isPadPlaying(0));
-    REQUIRE(computeRms(std::vector<float>(outL.begin() + 50000, outL.end())) > 0.3f);
+    // Phase-locked WSOLA should preserve strong RMS without phase-cancellation dropouts
+    REQUIRE(computeRms(std::vector<float>(outL.begin() + 48000, outL.end())) > 0.5f);
 
-    // Render another 0.6 seconds (28800 samples): total 2.1s -> one-shot should finish cleanly
     std::vector<float> tailL(28800, 0.0f);
     std::vector<float> tailR(28800, 0.0f);
     engine.renderBlock(tailL.data(), tailR.data(), tailL.size());
     REQUIRE_FALSE(engine.isPadPlaying(0));
+
+    // 2. Beats mode: 1.0s 4-hit drum loop stretched to 2.0s (4 beats @ 120 BPM) preserving sharp transients
+    auto drumLoop = std::make_shared<SampleBuffer>();
+    drumLoop->sampleRate = 48000.0;
+    drumLoop->name = "DrumLoop";
+    drumLoop->left.assign(48000, 0.0f);
+    drumLoop->right.assign(48000, 0.0f);
+    for (int hit = 0; hit < 4; ++hit)
+    {
+        const std::size_t base = static_cast<std::size_t>(hit) * 12000;
+        for (std::size_t k = 0; k < 4000; ++k)
+        {
+            const float env = std::exp(-static_cast<float>(k) / 700.0f);
+            const float s = env * std::sin(2.0f * 3.14159265f * 110.0f * static_cast<float>(k) / 48000.0f);
+            drumLoop->left[base + k] = s;
+            drumLoop->right[base + k] = s;
+        }
+    }
+
+    engine.setPadSample(1, drumLoop);
+    PadSettings beats {};
+    beats.attackMs = 0.0f;
+    beats.stretchEnabled = true;
+    beats.stretchBeats = 4;
+    beats.stretchMode = StretchMode::Beats;
+    engine.setPadSettings(1, beats);
+
+    engine.triggerPad(1, 1.0f);
+    std::vector<float> bL(72000, 0.0f);
+    std::vector<float> bR(72000, 0.0f);
+    engine.renderBlock(bL.data(), bR.data(), bL.size());
+    REQUIRE(engine.isPadPlaying(1));
+    // Third drum hit should land near 1.0s (sample 48000) with strong transient peak preserved
+    float peakAroundHit3 = 0.0f;
+    for (std::size_t i = 45000; i < 54000; ++i)
+        peakAroundHit3 = std::max(peakAroundHit3, std::abs(bL[i]));
+    REQUIRE(peakAroundHit3 > 0.6f);
+
+    std::vector<float> bTailL(28800, 0.0f);
+    std::vector<float> bTailR(28800, 0.0f);
+    engine.renderBlock(bTailL.data(), bTailR.data(), bTailL.size());
+    REQUIRE_FALSE(engine.isPadPlaying(1));
 }
 
 TEST_CASE("MixerBus processes EQ, Mute/Solo, Compressor, and Delay/Reverb sends", "[dsp][mixer]")

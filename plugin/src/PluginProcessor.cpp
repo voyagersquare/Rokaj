@@ -28,7 +28,7 @@ RokajAudioProcessor::RokajAudioProcessor()
     };
 
     pluginHost_.onPluginWindowPlayToggle = [this] {
-        setSequencerPlaying(!engine_.isSequencerPlaying());
+        toggleTransportPlay();
     };
 }
 
@@ -775,6 +775,71 @@ void RokajAudioProcessor::redoPatternEdit()
 
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
         syncPatternToEngine(p);
+}
+
+void RokajAudioProcessor::toggleTransportPlay()
+{
+    if (engine_.isSequencerPlaying())
+    {
+        setSequencerPlaying(false);
+        stopAllVoices();
+        return;
+    }
+
+    setSequencerPlaying(true);
+
+    // If not recording and the active pattern/song has no programmed notes yet,
+    // immediately trigger the selected pad (or first loaded pad) so Spacebar plays loaded loops right away.
+    if (uiSeqRecording_)
+        return;
+
+    const std::size_t activePat = std::min(uiActivePattern_, rokaj::dsp::kNumPatterns - 1);
+    const bool patternEmpty = uiSongMode_
+        ? std::all_of(uiSongChain_.begin(), uiSongChain_.end(), [this](std::size_t idx) {
+              return idx >= rokaj::dsp::kNumPatterns || uiPatterns_[idx].events.empty();
+          })
+        : uiPatterns_[activePat].events.empty();
+
+    if (!patternEmpty)
+        return;
+
+    auto padHasContent = [this](std::size_t padIdx) {
+        const auto s = getPadSampleCopy(padIdx);
+        return (s && !s->empty()) || pluginHost_.getPadInstrumentInfo(padIdx).loaded;
+    };
+
+    std::size_t targetPad = getSelectedPad();
+    if (!padHasContent(targetPad))
+    {
+        bool found = false;
+        const std::size_t bankStart = getActiveBank() * rokaj::dsp::kPadsPerBank;
+        for (std::size_t i = 0; i < rokaj::dsp::kPadsPerBank; ++i)
+        {
+            if (padHasContent(bankStart + i))
+            {
+                targetPad = bankStart + i;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+            {
+                if (padHasContent(i))
+                {
+                    targetPad = i;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found)
+            return;
+        setSelectedPad(targetPad);
+    }
+
+    triggerPadFromUi(targetPad, 0.95f, 0, false);
 }
 
 void RokajAudioProcessor::setSequencerPlaying(bool playing)

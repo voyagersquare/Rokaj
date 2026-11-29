@@ -175,6 +175,7 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
         padObj->setProperty("colourArgb", static_cast<juce::int64>(s.colourArgb));
         padObj->setProperty("stretchEnabled", s.stretchEnabled);
         padObj->setProperty("stretchBeats", s.stretchBeats);
+        padObj->setProperty("stretchMode", static_cast<int>(s.stretchMode));
         padObj->setProperty("eqLowDb", static_cast<double>(s.eqLowDb));
         padObj->setProperty("eqMidDb", static_cast<double>(s.eqMidDb));
         padObj->setProperty("eqHighDb", static_cast<double>(s.eqHighDb));
@@ -337,6 +338,8 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
                 s.stretchEnabled = static_cast<bool>(obj->getProperty("stretchEnabled"));
             if (obj->hasProperty("stretchBeats"))
                 s.stretchBeats = static_cast<int>(obj->getProperty("stretchBeats"));
+            if (obj->hasProperty("stretchMode"))
+                s.stretchMode = static_cast<rokaj::dsp::StretchMode>(static_cast<int>(obj->getProperty("stretchMode")));
             if (obj->hasProperty("eqLowDb"))
                 s.eqLowDb = static_cast<float>(static_cast<double>(obj->getProperty("eqLowDb")));
             if (obj->hasProperty("eqMidDb"))

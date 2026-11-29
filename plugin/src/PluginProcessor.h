@@ -79,6 +79,7 @@ public:
     [[nodiscard]] double getRecordedSeconds() const noexcept;
 
     // Sequencer, Undo/Redo, Count-In, Song Mode
+    void toggleTransportPlay();
     void setSequencerPlaying(bool playing);
     void setSequencerRecording(bool recording);
     void setBpm(double bpm);

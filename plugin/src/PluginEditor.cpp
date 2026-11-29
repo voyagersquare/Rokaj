@@ -124,10 +124,10 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     // Left Rack Module 2: Transport, Recorder & Project Buttons
     playButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentGreen);
     playButton_.onClick = [this] {
-        const bool next = !processor_.getEngine().isSequencerPlaying();
-        processor_.setSequencerPlaying(next);
-        playButton_.setToggleState(next, juce::dontSendNotification);
-        playButton_.setButtonText(next ? "STOP" : "PLAY");
+        const bool wasPlaying = processor_.getEngine().isSequencerPlaying();
+        processor_.toggleTransportPlay();
+        playButton_.setToggleState(!wasPlaying, juce::dontSendNotification);
+        playButton_.setButtonText(!wasPlaying ? "STOP" : "PLAY");
     };
     addAndMakeVisible(playButton_);
 
@@ -642,10 +642,11 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
             g.drawText(info, r.withTrimmedLeft(26.0f), juce::Justification::centredLeft, true);
         };
 
+        const juce::String stretchModeTag = (s.stretchMode == rokaj::dsp::StretchMode::Melodic) ? "Melodic" : "Beats";
         const juce::String modeStr = juce::String(s.oneShot ? "1-Shot" : "Hold")
             + (s.loop ? " · Loop" : "")
             + (s.reverse ? " · Rev" : "")
-            + (s.stretchEnabled ? (" · Sync " + juce::String(s.stretchBeats) + "b") : "");
+            + (s.stretchEnabled ? (" · Sync " + juce::String(s.stretchBeats) + "b " + stretchModeTag) : "");
 
         const juce::String fltStr = std::abs(s.filterCutoff) < 0.02f
             ? "Off"
@@ -977,8 +978,7 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 
     if (key == juce::KeyPress::spaceKey)
     {
-        const bool next = !processor_.getEngine().isSequencerPlaying();
-        processor_.setSequencerPlaying(next);
+        processor_.toggleTransportPlay();
         return true;
     }
 

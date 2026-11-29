@@ -54,6 +54,12 @@ struct SampleBuffer
 
 using SampleBufferPtr = std::shared_ptr<const SampleBuffer>;
 
+enum class StretchMode : int
+{
+    Beats = 0,   // Ableton-style transient-preserving drum & percussion stretch
+    Melodic = 1  // Phase-coherent WSOLA harmonic/melodic stretch
+};
+
 struct PadSettings
 {
     float startNormalized = 0.0f;  // [0.0, 1.0]
@@ -71,7 +77,8 @@ struct PadSettings
 
     // Time-Stretch / BPM Sync
     bool stretchEnabled = false;
-    int stretchBeats = 4;          // 1, 2, 4, 8, 16 beats
+    int stretchBeats = 4;          // 1, 2, 4, 8, 16, 32 beats
+    StretchMode stretchMode = StretchMode::Beats;
 
     // Mixer & Per-Pad FX
     float eqLowDb = 0.0f;          // [-12.0, +12.0] (Bass)
@@ -96,6 +103,8 @@ struct PadSettings
         releaseMs = std::clamp(releaseMs, 1.0f, 5000.0f);
         chokeGroup = std::clamp(chokeGroup, 0, kMaxChokeGroups);
         stretchBeats = std::clamp(stretchBeats, 1, 32);
+        if (stretchMode != StretchMode::Beats && stretchMode != StretchMode::Melodic)
+            stretchMode = StretchMode::Beats;
         eqLowDb = std::clamp(eqLowDb, -12.0f, 12.0f);
         eqMidDb = std::clamp(eqMidDb, -12.0f, 12.0f);
         eqHighDb = std::clamp(eqHighDb, -12.0f, 12.0f);

@@ -102,6 +102,7 @@ private:
     juce::TextButton loopButton_ { "LOOP" };
     juce::TextButton reverseButton_ { "REV" };
     juce::TextButton stretchButton_ { "STRETCH" };
+    juce::ComboBox stretchModeCombo_;
     juce::ComboBox stretchBeatsCombo_;
     juce::ComboBox chokeCombo_;
 

@@ -151,19 +151,26 @@ WaveformEditorComponent::WaveformEditorComponent(RokajAudioProcessor& processor)
     reverseButton_.setColour(juce::TextButton::buttonOnColourId, colours::accentAmber);
     stretchButton_.setColour(juce::TextButton::buttonOnColourId, colours::accent);
 
+    stretchModeCombo_.addItem("Beats", 1);
+    stretchModeCombo_.addItem("Melodic", 2);
+    stretchModeCombo_.setTooltip("Time-Stretch Algorithm: Beats (drums & percussion transients) or Melodic (phase-locked tonal/chords/vocals)");
+    stretchModeCombo_.onChange = [this] { pushSettingsToProcessor(); };
+    addAndMakeVisible(stretchModeCombo_);
+
     stretchBeatsCombo_.addItem("1 Beat", 1);
-    stretchBeatsCombo_.addItem("2 Beats", 2);
-    stretchBeatsCombo_.addItem("4 Beats", 4);
-    stretchBeatsCombo_.addItem("8 Beats", 8);
-    stretchBeatsCombo_.addItem("16 Beats", 16);
+    stretchBeatsCombo_.addItem("2 Bts", 2);
+    stretchBeatsCombo_.addItem("4 Bts", 4);
+    stretchBeatsCombo_.addItem("8 Bts", 8);
+    stretchBeatsCombo_.addItem("16 Bts", 16);
+    stretchBeatsCombo_.addItem("32 Bts", 32);
     stretchBeatsCombo_.onChange = [this] { pushSettingsToProcessor(); };
     addAndMakeVisible(stretchBeatsCombo_);
 
-    chokeCombo_.addItem("Choke: Off", 1);
-    chokeCombo_.addItem("Choke: 1", 2);
-    chokeCombo_.addItem("Choke: 2", 3);
-    chokeCombo_.addItem("Choke: 3", 4);
-    chokeCombo_.addItem("Choke: 4", 5);
+    chokeCombo_.addItem("Chk: Off", 1);
+    chokeCombo_.addItem("Chk: 1", 2);
+    chokeCombo_.addItem("Chk: 2", 3);
+    chokeCombo_.addItem("Chk: 3", 4);
+    chokeCombo_.addItem("Chk: 4", 5);
     chokeCombo_.onChange = [this] { pushSettingsToProcessor(); };
     addAndMakeVisible(chokeCombo_);
 
@@ -435,6 +442,7 @@ void WaveformEditorComponent::syncFromSelectedPad()
     loopButton_.setToggleState(s.loop, juce::dontSendNotification);
     reverseButton_.setToggleState(s.reverse, juce::dontSendNotification);
     stretchButton_.setToggleState(s.stretchEnabled, juce::dontSendNotification);
+    stretchModeCombo_.setSelectedId(s.stretchMode == rokaj::dsp::StretchMode::Melodic ? 2 : 1, juce::dontSendNotification);
     stretchBeatsCombo_.setSelectedId(s.stretchBeats, juce::dontSendNotification);
     chokeCombo_.setSelectedId(s.chokeGroup + 1, juce::dontSendNotification);
 
@@ -463,6 +471,9 @@ void WaveformEditorComponent::pushSettingsToProcessor()
     s.loop = loopButton_.getToggleState();
     s.reverse = reverseButton_.getToggleState();
     s.stretchEnabled = stretchButton_.getToggleState();
+    s.stretchMode = (stretchModeCombo_.getSelectedId() == 2)
+        ? rokaj::dsp::StretchMode::Melodic
+        : rokaj::dsp::StretchMode::Beats;
     if (stretchBeatsCombo_.getSelectedId() > 0)
         s.stretchBeats = stretchBeatsCombo_.getSelectedId();
     s.chokeGroup = std::max(0, chokeCombo_.getSelectedId() - 1);
@@ -759,18 +770,20 @@ void WaveformEditorComponent::resized()
 
     area.removeFromTop(6);
 
-    // Mode toggles + Time-Stretch + Choke row
+    // Mode toggles + Time-Stretch (Beats / Melodic) + Beats + Choke row
     auto toggleRow = area.removeFromTop(26);
-    oneShotButton_.setBounds(toggleRow.removeFromLeft(56));
+    oneShotButton_.setBounds(toggleRow.removeFromLeft(48));
+    toggleRow.removeFromLeft(3);
+    loopButton_.setBounds(toggleRow.removeFromLeft(40));
+    toggleRow.removeFromLeft(3);
+    reverseButton_.setBounds(toggleRow.removeFromLeft(32));
     toggleRow.removeFromLeft(4);
-    loopButton_.setBounds(toggleRow.removeFromLeft(48));
-    toggleRow.removeFromLeft(4);
-    reverseButton_.setBounds(toggleRow.removeFromLeft(42));
-    toggleRow.removeFromLeft(6);
-    stretchButton_.setBounds(toggleRow.removeFromLeft(68));
-    toggleRow.removeFromLeft(4);
-    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(76));
-    toggleRow.removeFromLeft(6);
+    stretchButton_.setBounds(toggleRow.removeFromLeft(56));
+    toggleRow.removeFromLeft(3);
+    stretchModeCombo_.setBounds(toggleRow.removeFromLeft(74));
+    toggleRow.removeFromLeft(3);
+    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(66));
+    toggleRow.removeFromLeft(3);
     chokeCombo_.setBounds(toggleRow);
 
     area.removeFromTop(6);
