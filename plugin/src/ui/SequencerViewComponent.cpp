@@ -660,40 +660,44 @@ void SequencerViewComponent::paint(juce::Graphics& g)
 
 void SequencerViewComponent::resized()
 {
-    auto area = getLocalBounds().reduced(10);
+    auto area = getLocalBounds().reduced(8);
 
-    auto topBar = area.removeFromTop(28);
+    // Row 1: Pattern selectors P1..P8 (left) + Edit actions (right)
+    auto topRow1 = area.removeFromTop(26);
     for (std::size_t i = 0; i < rokaj::dsp::kNumPatterns; ++i)
     {
-        patternButtons_[i].setBounds(topBar.removeFromLeft(32));
-        topBar.removeFromLeft(3);
+        patternButtons_[i].setBounds(topRow1.removeFromLeft(34));
+        topRow1.removeFromLeft(3);
     }
 
-    topBar.removeFromLeft(6);
-    barsCombo_.setBounds(topBar.removeFromLeft(68));
-    topBar.removeFromLeft(6);
-    prevBarButton_.setBounds(topBar.removeFromLeft(22));
-    pageLabel_.setBounds(topBar.removeFromLeft(66));
-    nextBarButton_.setBounds(topBar.removeFromLeft(22));
+    bounceButton_.setBounds(topRow1.removeFromRight(66));
+    topRow1.removeFromRight(4);
+    copyNextButton_.setBounds(topRow1.removeFromRight(64));
+    topRow1.removeFromRight(4);
+    clearPatternButton_.setBounds(topRow1.removeFromRight(50));
+    topRow1.removeFromRight(6);
+    countInButton_.setBounds(topRow1.removeFromRight(72));
+    topRow1.removeFromRight(6);
+    redoButton_.setBounds(topRow1.removeFromRight(48));
+    topRow1.removeFromRight(3);
+    undoButton_.setBounds(topRow1.removeFromRight(48));
 
-    bounceButton_.setBounds(topBar.removeFromRight(62));
-    topBar.removeFromRight(4);
-    copyNextButton_.setBounds(topBar.removeFromRight(58));
-    topBar.removeFromRight(4);
-    clearPatternButton_.setBounds(topBar.removeFromRight(46));
-    topBar.removeFromRight(6);
-    countInButton_.setBounds(topBar.removeFromRight(68));
-    topBar.removeFromRight(4);
-    redoButton_.setBounds(topBar.removeFromRight(44));
-    topBar.removeFromRight(3);
-    undoButton_.setBounds(topBar.removeFromRight(44));
-    topBar.removeFromRight(8);
+    area.removeFromTop(5);
 
-    swingSlider_.setBounds(topBar.removeFromRight(std::min(104, std::max(60, topBar.getWidth() - 44))));
-    swingLabel_.setBounds(topBar.removeFromRight(42));
+    // Row 2: Pattern bar length & scroll navigation (left) + Swing (right)
+    auto topRow2 = area.removeFromTop(24);
+    barsCombo_.setBounds(topRow2.removeFromLeft(78));
+    topRow2.removeFromLeft(8);
+    prevBarButton_.setBounds(topRow2.removeFromLeft(26));
+    pageLabel_.setBounds(topRow2.removeFromLeft(80));
+    nextBarButton_.setBounds(topRow2.removeFromLeft(26));
 
-    auto songBar = area.removeFromBottom(32);
-    area.removeFromBottom(8);
+    swingSlider_.setBounds(topRow2.removeFromRight(136));
+    topRow2.removeFromRight(4);
+    swingLabel_.setBounds(topRow2.removeFromRight(46));
+
+    auto songBar = area.removeFromBottom(30);
+    area.removeFromBottom(6);
 
     songModeButton_.setBounds(songBar.removeFromLeft(90));
     songBar.removeFromLeft(6);
@@ -711,7 +715,7 @@ void SequencerViewComponent::resized()
         area.removeFromBottom(4);
     }
 
-    area.removeFromTop(6);
+    area.removeFromTop(5);
     gridBounds_ = area;
 }
 

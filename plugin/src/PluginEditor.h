@@ -42,46 +42,90 @@ private:
     void showExportMenu();
     void openSaveProjectDialog();
     void openLoadProjectDialog();
+    void openLoadSampleForSelectedPad();
+    void syncRackAndMacros();
     void refreshAllViews();
+
+    void setupMacroKnob(juce::Slider& slider, juce::Label& label, const juce::String& title, double minVal, double maxVal, double step, juce::Colour haloCol);
 
     RokajAudioProcessor& processor_;
     rokaj::ui::RokajLookAndFeel lookAndFeel_;
     TabMode activeTab_ = TabMode::Sample;
+    bool suppressMacroCallbacks_ = false;
 
-    // Header / 4 Mode tabs
+    // Top Right Tab Dock (4 Structure-style beveled tabs)
     juce::TextButton sampleTabBtn_ { "SAMPLE" };
     juce::TextButton sequenceTabBtn_ { "SEQUENCE" };
     juce::TextButton mixerTabBtn_ { "MIXER" };
     juce::TextButton performTabBtn_ { "PERFORM" };
 
-    // Transport controls
+    // Left Rack: Bank bar
+    std::array<juce::TextButton, rokaj::dsp::kNumBanks> bankButtons_;
+    juce::TextButton swapModeButton_ { "SWAP" };
+
+    // Left Rack Module 1: Selected Pad Strip (Structure 2 silver patch card)
+    juce::TextButton rackSoloBtn_ { "S" };
+    juce::TextButton rackMuteBtn_ { "M" };
+    juce::TextButton rackLoadBtn_ { "LOAD" };
+    juce::Slider rackPadVolSlider_;
+    juce::Slider rackPadPanSlider_;
+
+    // Left Rack Module 2: Transport, Recorder & Project Controls
     juce::TextButton playButton_ { "PLAY" };
     juce::TextButton seqRecButton_ { "REC SEQ" };
     juce::TextButton metroButton_ { "METRO" };
     juce::Slider bpmSlider_;
     juce::ComboBox quantizeCombo_;
-    juce::Slider masterSlider_;
 
-    // File / Project buttons
+    juce::ComboBox recSourceCombo_;
+    juce::TextButton recPadButton_ { "REC PAD" };
     juce::TextButton saveButton_ { "Save" };
     juce::TextButton loadButton_ { "Load" };
     juce::TextButton exportButton_ { "Export" };
     juce::TextButton demoKitButton_ { "Demo" };
 
-    // Sample view controls (Banks + Swap + Record + Chromatic toggle)
-    std::array<juce::TextButton, rokaj::dsp::kNumBanks> bankButtons_;
-    juce::TextButton swapModeButton_ { "SWAP" };
-    juce::ComboBox recSourceCombo_;
-    juce::TextButton recPadButton_ { "REC PAD" };
-    juce::TextButton chromaticToggle_ { "KEYS" };
+    // Left Rack Bottom: MIDI Keys mode toggle
+    juce::TextButton chromaticToggle_ { "MIDI -> KEYS" };
 
-    // Main subviews
+    // Bottom Structure 2 Hardware Macro Knob Deck (7 Glowing Knobs)
+    juce::Slider macroBassSlider_;
+    juce::Slider macroTrebleSlider_;
+    juce::Slider macroCutoffSlider_;
+    juce::Slider macroDirtSlider_;
+    juce::Slider macroAttackSlider_;
+    juce::Slider macroDecaySlider_;
+    juce::Slider macroMasterSlider_;
+
+    juce::Label macroBassLabel_;
+    juce::Label macroTrebleLabel_;
+    juce::Label macroCutoffLabel_;
+    juce::Label macroDirtLabel_;
+    juce::Label macroAttackLabel_;
+    juce::Label macroDecayLabel_;
+    juce::Label macroMasterLabel_;
+
+    // Central LCD Subviews + Always-visible Bottom 3-Octave Piano Keyboard
     rokaj::ui::PadGridComponent padGrid_;
     rokaj::ui::WaveformEditorComponent waveformEditor_;
     rokaj::ui::ChromaticKeyboardComponent chromaticKeyboard_;
     rokaj::ui::SequencerViewComponent sequencerView_;
     rokaj::ui::MixerViewComponent mixerView_;
     rokaj::ui::PerformViewComponent performView_;
+
+    // Layout geometry rectangles for Structure 2 hardware rendering
+    juce::Rectangle<int> leftRackBounds_;
+    juce::Rectangle<int> leftBankBarBounds_;
+    juce::Rectangle<int> rackSlot1Bounds_;
+    juce::Rectangle<int> rackSlot2Bounds_;
+    juce::Rectangle<int> rackMeshBounds_;
+
+    juce::Rectangle<int> rightTopBarBounds_;
+    juce::Rectangle<int> tabDockBounds_;
+    juce::Rectangle<int> lcdBezelOuterBounds_;
+    juce::Rectangle<int> lcdScreenBounds_;
+    juce::Rectangle<int> lcdSlotGrooveBounds_;
+    juce::Rectangle<int> knobDeckBounds_;
+    juce::Rectangle<int> keyboardBounds_;
 
     juce::Rectangle<int> masterMeterBounds_;
     juce::Rectangle<int> inputMeterBounds_;

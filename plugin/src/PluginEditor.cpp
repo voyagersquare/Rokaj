@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace
 {
@@ -26,7 +27,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     setLookAndFeel(&lookAndFeel_);
     setWantsKeyboardFocus(true);
 
-    // 4 Mode Tabs
+    // 4 Main Structure-style top tabs
     for (auto* btn : { &sampleTabBtn_, &sequenceTabBtn_, &mixerTabBtn_, &performTabBtn_ })
     {
         btn->setClickingTogglesState(false);
@@ -37,7 +38,89 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     mixerTabBtn_.onClick = [this] { setActiveTab(TabMode::Mixer); };
     performTabBtn_.onClick = [this] { setActiveTab(TabMode::Perform); };
 
-    // Transport
+    // Left Rack: Bank buttons A..D + Swap
+    for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
+    {
+        auto& btn = bankButtons_[b];
+        btn.setButtonText(juce::String::charToString(static_cast<juce::juce_wchar>('A' + b)));
+        btn.onClick = [this, b] { selectBank(b); };
+        addAndMakeVisible(btn);
+    }
+
+    swapModeButton_.setClickingTogglesState(true);
+    swapModeButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
+    swapModeButton_.setTooltip("Drag any pad onto another pad to swap them (or hold Shift+Drag)");
+    swapModeButton_.onClick = [this] {
+        padGrid_.setSwapMode(swapModeButton_.getToggleState());
+    };
+    addAndMakeVisible(swapModeButton_);
+
+    // Left Rack Module 1: Selected Pad Strip (S, M, Volume, Pan, LOAD)
+    rackSoloBtn_.setClickingTogglesState(true);
+    rackSoloBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffcfd5dd));
+    rackSoloBtn_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
+    rackSoloBtn_.onClick = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.solo = rackSoloBtn_.getToggleState();
+        processor_.updatePadSettings(pad, s);
+        padGrid_.repaint();
+        mixerView_.syncFromProcessor();
+    };
+    addAndMakeVisible(rackSoloBtn_);
+
+    rackMuteBtn_.setClickingTogglesState(true);
+    rackMuteBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffcfd5dd));
+    rackMuteBtn_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentRed);
+    rackMuteBtn_.onClick = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.mute = rackMuteBtn_.getToggleState();
+        processor_.updatePadSettings(pad, s);
+        padGrid_.repaint();
+        mixerView_.syncFromProcessor();
+    };
+    addAndMakeVisible(rackMuteBtn_);
+
+    rackLoadBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffd5dbe3));
+    rackLoadBtn_.onClick = [this] { openLoadSampleForSelectedPad(); };
+    addAndMakeVisible(rackLoadBtn_);
+
+    rackPadVolSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    rackPadVolSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    rackPadVolSlider_.setRange(-48.0, 12.0, 0.2);
+    rackPadVolSlider_.setTooltip("Selected Pad Volume (dB)");
+    rackPadVolSlider_.setColour(juce::Slider::trackColourId, rokaj::ui::colours::accent);
+    rackPadVolSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.gainDb = static_cast<float>(rackPadVolSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        waveformEditor_.syncFromSelectedPad();
+        mixerView_.syncFromProcessor();
+    };
+    addAndMakeVisible(rackPadVolSlider_);
+
+    rackPadPanSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    rackPadPanSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    rackPadPanSlider_.setRange(-1.0, 1.0, 0.02);
+    rackPadPanSlider_.setTooltip("Selected Pad Pan");
+    rackPadPanSlider_.setColour(juce::Slider::trackColourId, rokaj::ui::colours::accentCyan);
+    rackPadPanSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.pan = static_cast<float>(rackPadPanSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        waveformEditor_.syncFromSelectedPad();
+        mixerView_.syncFromProcessor();
+    };
+    addAndMakeVisible(rackPadPanSlider_);
+
+    // Left Rack Module 2: Transport, Recorder & Project Buttons
     playButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentGreen);
     playButton_.onClick = [this] {
         const bool next = !processor_.getEngine().isSequencerPlaying();
@@ -58,7 +141,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     addAndMakeVisible(seqRecButton_);
 
     metroButton_.setClickingTogglesState(true);
-    metroButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentCyan);
+    metroButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
     metroButton_.onClick = [this] {
         processor_.setMetronomeEnabled(metroButton_.getToggleState());
     };
@@ -83,44 +166,6 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     };
     addAndMakeVisible(quantizeCombo_);
 
-    masterSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
-    masterSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    masterSlider_.setRange(-36.0, 6.0, 0.1);
-    masterSlider_.setValue(processor_.getMasterGainDb(), juce::dontSendNotification);
-    masterSlider_.setTooltip("Master Output Gain (dB)");
-    masterSlider_.onValueChange = [this] {
-        processor_.setMasterGainDb(static_cast<float>(masterSlider_.getValue()));
-    };
-    addAndMakeVisible(masterSlider_);
-
-    // Project buttons
-    saveButton_.onClick = [this] { openSaveProjectDialog(); };
-    loadButton_.onClick = [this] { openLoadProjectDialog(); };
-    exportButton_.onClick = [this] { showExportMenu(); };
-    demoKitButton_.onClick = [this] {
-        processor_.loadDemoKit();
-        refreshAllViews();
-    };
-    for (auto* btn : { &saveButton_, &loadButton_, &exportButton_, &demoKitButton_ })
-        addAndMakeVisible(*btn);
-
-    // Bank buttons A..D
-    for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
-    {
-        auto& btn = bankButtons_[b];
-        btn.setButtonText(juce::String::charToString(static_cast<juce::juce_wchar>('A' + b)));
-        btn.onClick = [this, b] { selectBank(b); };
-        addAndMakeVisible(btn);
-    }
-
-    swapModeButton_.setClickingTogglesState(true);
-    swapModeButton_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentAmber);
-    swapModeButton_.setTooltip("Drag any pad onto another pad to swap them (or hold Shift+Drag)");
-    swapModeButton_.onClick = [this] {
-        padGrid_.setSwapMode(swapModeButton_.getToggleState());
-    };
-    addAndMakeVisible(swapModeButton_);
-
     recSourceCombo_.addItem("Mic / In", 1);
     recSourceCombo_.addItem("Resample", 2);
     recSourceCombo_.setSelectedId(1, juce::dontSendNotification);
@@ -135,24 +180,97 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     };
     addAndMakeVisible(recPadButton_);
 
+    saveButton_.onClick = [this] { openSaveProjectDialog(); };
+    loadButton_.onClick = [this] { openLoadProjectDialog(); };
+    exportButton_.onClick = [this] { showExportMenu(); };
+    demoKitButton_.onClick = [this] {
+        processor_.loadDemoKit();
+        refreshAllViews();
+    };
+    for (auto* btn : { &saveButton_, &loadButton_, &exportButton_, &demoKitButton_ })
+        addAndMakeVisible(*btn);
+
     chromaticToggle_.setClickingTogglesState(true);
-    chromaticToggle_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentCyan);
+    chromaticToggle_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
+    chromaticToggle_.setTooltip("Route external MIDI keyboard notes chromatically to the selected pad");
     chromaticToggle_.onClick = [this] {
-        const bool showKeys = chromaticToggle_.getToggleState();
-        processor_.setChromaticMode(showKeys);
-        chromaticKeyboard_.setVisible(showKeys && activeTab_ == TabMode::Sample);
-        resized();
+        processor_.setChromaticMode(chromaticToggle_.getToggleState());
     };
     addAndMakeVisible(chromaticToggle_);
+
+    // 7 Signature Structure 2 Glowing Hardware Macro Knobs
+    const auto amber = rokaj::ui::colours::accentBright;
+    const auto whiteHalo = juce::Colour(0xffe8eef6);
+
+    setupMacroKnob(macroBassSlider_, macroBassLabel_, "Bass", -12.0, 12.0, 0.2, amber);
+    setupMacroKnob(macroTrebleSlider_, macroTrebleLabel_, "Treble", -12.0, 12.0, 0.2, amber);
+    setupMacroKnob(macroCutoffSlider_, macroCutoffLabel_, "Cutoff", -1.0, 1.0, 0.01, amber);
+    setupMacroKnob(macroDirtSlider_, macroDirtLabel_, "Dirt", 0.0, 1.0, 0.01, amber);
+    setupMacroKnob(macroAttackSlider_, macroAttackLabel_, "Attack", 0.0, 1000.0, 1.0, amber);
+    setupMacroKnob(macroDecaySlider_, macroDecayLabel_, "Decay", 1.0, 3000.0, 1.0, amber);
+    setupMacroKnob(macroMasterSlider_, macroMasterLabel_, "Master", -36.0, 6.0, 0.1, whiteHalo);
+
+    macroBassSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.eqLowDb = static_cast<float>(macroBassSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        mixerView_.syncFromProcessor();
+    };
+    macroTrebleSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.eqHighDb = static_cast<float>(macroTrebleSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        mixerView_.syncFromProcessor();
+    };
+    macroCutoffSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        auto fx = processor_.getPerformFxCopy();
+        fx.filterAmount = static_cast<float>(macroCutoffSlider_.getValue());
+        processor_.setPerformFx(fx);
+        performView_.syncFromProcessor();
+    };
+    macroDirtSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        auto fx = processor_.getPerformFxCopy();
+        fx.crushAmount = static_cast<float>(macroDirtSlider_.getValue());
+        processor_.setPerformFx(fx);
+        performView_.syncFromProcessor();
+    };
+    macroAttackSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.attackMs = static_cast<float>(macroAttackSlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        waveformEditor_.syncFromSelectedPad();
+    };
+    macroDecaySlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        const std::size_t pad = processor_.getSelectedPad();
+        auto s = processor_.getPadSettingsCopy(pad);
+        s.releaseMs = static_cast<float>(macroDecaySlider_.getValue());
+        processor_.updatePadSettings(pad, s);
+        waveformEditor_.syncFromSelectedPad();
+    };
+    macroMasterSlider_.onValueChange = [this] {
+        if (suppressMacroCallbacks_) return;
+        processor_.setMasterGainDb(static_cast<float>(macroMasterSlider_.getValue()));
+    };
 
     // Subviews & wiring
     padGrid_.onPadSelected = [this](std::size_t) {
         waveformEditor_.syncFromSelectedPad();
+        syncRackAndMacros();
     };
     padGrid_.onSamplesChanged = [this] {
         waveformEditor_.syncFromSelectedPad();
         sequencerView_.syncFromProcessor();
         mixerView_.syncFromProcessor();
+        syncRackAndMacros();
     };
     padGrid_.onRequestRecordToPad = [this](std::size_t pad, rokaj::dsp::RecordSource src) {
         recSourceCombo_.setSelectedId(src == rokaj::dsp::RecordSource::ResampleMaster ? 2 : 1, juce::dontSendNotification);
@@ -163,16 +281,19 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
         padGrid_.repaint();
         sequencerView_.repaint();
         mixerView_.syncFromProcessor();
+        syncRackAndMacros();
     };
 
     sequencerView_.onPatternModified = [this] {
         padGrid_.repaint();
         waveformEditor_.syncFromSelectedPad();
+        syncRackAndMacros();
     };
 
     mixerView_.onMixerChanged = [this] {
         padGrid_.repaint();
         waveformEditor_.syncFromSelectedPad();
+        syncRackAndMacros();
     };
 
     performView_.onRequestResampleToggle = [this] {
@@ -181,17 +302,18 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
 
     addAndMakeVisible(padGrid_);
     addAndMakeVisible(waveformEditor_);
-    addChildComponent(chromaticKeyboard_);
+    addAndMakeVisible(chromaticKeyboard_); // Always visible along bottom like Structure 2!
     addChildComponent(sequencerView_);
     addChildComponent(mixerView_);
     addChildComponent(performView_);
 
     setResizable(true, true);
-    setResizeLimits(1020, 620, 1920, 1200);
-    setSize(1240, 740);
+    setResizeLimits(1060, 680, 1920, 1200);
+    setSize(1240, 770);
 
     selectBank(processor_.getActiveBank());
     setActiveTab(TabMode::Sample);
+    syncRackAndMacros();
     startTimerHz(30);
 }
 
@@ -199,6 +321,54 @@ RokajAudioProcessorEditor::~RokajAudioProcessorEditor()
 {
     stopTimer();
     setLookAndFeel(nullptr);
+}
+
+void RokajAudioProcessorEditor::setupMacroKnob(
+    juce::Slider& slider,
+    juce::Label& label,
+    const juce::String& title,
+    double minVal,
+    double maxVal,
+    double step,
+    juce::Colour haloCol)
+{
+    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    slider.setRange(minVal, maxVal, step);
+    slider.setColour(juce::Slider::rotarySliderFillColourId, haloCol);
+    slider.setTooltip(title);
+    addAndMakeVisible(slider);
+
+    label.setText(title, juce::dontSendNotification);
+    label.setJustificationType(juce::Justification::centred);
+    label.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    label.setColour(juce::Label::textColourId, haloCol == rokaj::ui::colours::accentBright ? juce::Colour(0xffe6d08a) : rokaj::ui::colours::textPrimary);
+    addAndMakeVisible(label);
+}
+
+void RokajAudioProcessorEditor::syncRackAndMacros()
+{
+    suppressMacroCallbacks_ = true;
+
+    const std::size_t pad = processor_.getSelectedPad();
+    const auto s = processor_.getPadSettingsCopy(pad);
+    const auto fx = processor_.getPerformFxCopy();
+
+    rackSoloBtn_.setToggleState(s.solo, juce::dontSendNotification);
+    rackMuteBtn_.setToggleState(s.mute, juce::dontSendNotification);
+    rackPadVolSlider_.setValue(s.gainDb, juce::dontSendNotification);
+    rackPadPanSlider_.setValue(s.pan, juce::dontSendNotification);
+
+    macroBassSlider_.setValue(s.eqLowDb, juce::dontSendNotification);
+    macroTrebleSlider_.setValue(s.eqHighDb, juce::dontSendNotification);
+    macroCutoffSlider_.setValue(fx.filterAmount, juce::dontSendNotification);
+    macroDirtSlider_.setValue(fx.crushAmount, juce::dontSendNotification);
+    macroAttackSlider_.setValue(s.attackMs, juce::dontSendNotification);
+    macroDecaySlider_.setValue(s.releaseMs, juce::dontSendNotification);
+    macroMasterSlider_.setValue(processor_.getMasterGainDb(), juce::dontSendNotification);
+
+    suppressMacroCallbacks_ = false;
+    repaint(rackSlot1Bounds_);
 }
 
 void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
@@ -209,7 +379,10 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
         b.setToggleState(active, juce::dontSendNotification);
         b.setColour(
             juce::TextButton::buttonColourId,
-            active ? rokaj::ui::colours::accent : rokaj::ui::colours::bgCard);
+            active ? rokaj::ui::colours::accentBright : juce::Colour(0xff2c323b));
+        b.setColour(
+            juce::TextButton::buttonOnColourId,
+            rokaj::ui::colours::accentBright);
     };
 
     styleTab(sampleTabBtn_, mode == TabMode::Sample);
@@ -224,15 +397,6 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
 
     padGrid_.setVisible(isSample);
     waveformEditor_.setVisible(isSample);
-    chromaticKeyboard_.setVisible(isSample && chromaticToggle_.getToggleState());
-    swapModeButton_.setVisible(isSample);
-    recSourceCombo_.setVisible(isSample);
-    recPadButton_.setVisible(isSample);
-    chromaticToggle_.setVisible(isSample);
-
-    for (auto& b : bankButtons_)
-        b.setVisible(isSample || isSeq || isMix);
-
     sequencerView_.setVisible(isSeq);
     mixerView_.setVisible(isMix);
     performView_.setVisible(isPerf);
@@ -246,6 +410,7 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
     else if (isPerf)
         performView_.syncFromProcessor();
 
+    syncRackAndMacros();
     resized();
     repaint();
 }
@@ -259,12 +424,13 @@ void RokajAudioProcessorEditor::selectBank(std::size_t bank)
         bankButtons_[i].setToggleState(active, juce::dontSendNotification);
         bankButtons_[i].setColour(
             juce::TextButton::buttonColourId,
-            active ? rokaj::ui::colours::accentCyan : rokaj::ui::colours::bgCard);
+            active ? rokaj::ui::colours::accentBright : juce::Colour(0xff343c47));
     }
     waveformEditor_.syncFromSelectedPad();
     mixerView_.syncFromProcessor();
     padGrid_.repaint();
     sequencerView_.clearSelection();
+    syncRackAndMacros();
 }
 
 void RokajAudioProcessorEditor::toggleRecordToPad(std::size_t padIndex, rokaj::dsp::RecordSource source)
@@ -290,13 +456,13 @@ void RokajAudioProcessorEditor::toggleRecordToPad(std::size_t padIndex, rokaj::d
 void RokajAudioProcessorEditor::refreshAllViews()
 {
     bpmSlider_.setValue(processor_.getBpm(), juce::dontSendNotification);
-    masterSlider_.setValue(processor_.getMasterGainDb(), juce::dontSendNotification);
     quantizeCombo_.setSelectedId(processor_.getQuantizeDivision() == 0 ? 1 : processor_.getQuantizeDivision(), juce::dontSendNotification);
     selectBank(processor_.getActiveBank());
     waveformEditor_.syncFromSelectedPad();
     sequencerView_.syncFromProcessor();
     mixerView_.syncFromProcessor();
     performView_.syncFromProcessor();
+    syncRackAndMacros();
     padGrid_.repaint();
 }
 
@@ -346,154 +512,433 @@ void RokajAudioProcessorEditor::timerCallback()
     }
 
     repaint(masterMeterBounds_);
-    if (activeTab_ == TabMode::Sample)
-        repaint(inputMeterBounds_);
+    repaint(inputMeterBounds_);
+    repaint(rackMeshBounds_);
 }
 
 void RokajAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(rokaj::ui::colours::bgDark);
+    using namespace rokaj::ui::colours;
+    const auto full = getLocalBounds().toFloat();
 
-    const auto header = getLocalBounds().removeFromTop(54);
-    g.setColour(rokaj::ui::colours::bgPanel);
-    g.fillRect(header);
-    g.setColour(rokaj::ui::colours::border);
-    g.drawHorizontalLine(header.getBottom() - 1, 0.0f, static_cast<float>(getWidth()));
+    // 1. Brushed Silver Aluminum Outer Chassis (Structure 2 signature metallic shell)
+    {
+        const juce::ColourGradient chassisGrad(chassisLight, 0.0f, 0.0f, chassisDark, 0.0f, full.getBottom(), false);
+        g.setGradientFill(chassisGrad);
+        g.fillAll();
 
-    g.setColour(rokaj::ui::colours::accent);
-    g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
-    g.drawText("ROKAJ", 14, 8, 86, 24, juce::Justification::centredLeft);
-    g.setColour(rokaj::ui::colours::textMuted);
-    g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-    g.drawText("SAMPLER PRO • WIN11", 14, 32, 108, 14, juce::Justification::centredLeft);
+        // Subtle horizontal brushed-metal micro lines
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        for (int y = 0; y < getHeight(); y += 3)
+            g.drawHorizontalLine(y, 0.0f, full.getWidth());
 
+        // Crisp top specular highlight and outer dark border
+        g.setColour(juce::Colours::white.withAlpha(0.75f));
+        g.drawHorizontalLine(1, 0.0f, full.getWidth());
+        g.setColour(bezelOuter);
+        g.drawRect(getLocalBounds(), 2);
+    }
+
+    // 2. Left Rack Column — Logo & Dark Rack Bay
+    {
+        const auto lr = leftRackBounds_.toFloat();
+        // Sleek wide-tracked lowercase hardware logo "rokaj" (mirroring "structure")
+        g.setColour(textDark);
+        g.setFont(juce::Font(juce::FontOptions(23.0f, juce::Font::bold)));
+        g.drawText("r o k a j", lr.getX() + 10.0f, 7.0f, lr.getWidth() - 20.0f, 30.0f, juce::Justification::centredLeft);
+
+        // Recessed dark left rack container
+        const auto bay = lr.withTrimmedTop(40.0f);
+        g.setColour(bezelInner);
+        g.fillRoundedRectangle(bay, 5.0f);
+        g.setColour(juce::Colour(0xff6b7280));
+        g.drawRoundedRectangle(bay, 5.0f, 1.2f);
+
+        // Dark top bank header bar ("BANK")
+        g.setColour(juce::Colour(0xff191d23));
+        g.fillRect(leftBankBarBounds_);
+        g.setColour(textMuted);
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        g.drawText("BANK", leftBankBarBounds_.getX() + 6, leftBankBarBounds_.getY(), 38, leftBankBarBounds_.getHeight(), juce::Justification::centredLeft);
+    }
+
+    // 3. Left Rack Slot 1: Selected Pad Silver Metallic Card + Steel-Blue FX Sub-Panel
+    if (!rackSlot1Bounds_.isEmpty())
+    {
+        const auto card = rackSlot1Bounds_.toFloat();
+        const auto topSilver = card.withHeight(68.0f);
+        const auto botSteel = card.withTrimmedTop(68.0f);
+
+        const std::size_t pad = processor_.getSelectedPad();
+        const auto sample = processor_.getPadSampleCopy(pad);
+        const auto s = processor_.getPadSettingsCopy(pad);
+        const char bankChar = static_cast<char>('A' + (pad / rokaj::dsp::kPadsPerBank));
+        const int localNum = static_cast<int>((pad % rokaj::dsp::kPadsPerBank) + 1);
+
+        // Silver header plate
+        const juce::ColourGradient silverGrad(rackSilverTop, topSilver.getX(), topSilver.getY(), rackSilverBot, topSilver.getX(), topSilver.getBottom(), false);
+        g.setGradientFill(silverGrad);
+        g.fillRoundedRectangle(topSilver, 4.0f);
+
+        // Signature Structure 2 glowing yellow/amber active indicator bar on left edge
+        g.setColour(accentBright);
+        g.fillRect(topSilver.getX() + 2.0f, topSilver.getY() + 3.0f, 6.0f, topSilver.getHeight() - 6.0f);
+        g.setColour(accent.darker(0.35f));
+        g.drawRect(topSilver.getX() + 2.0f, topSilver.getY() + 3.0f, 6.0f, topSilver.getHeight() - 6.0f, 1.0f);
+
+        // Pad title white inset display bar
+        const auto nameBox = juce::Rectangle<float>(topSilver.getX() + 12.0f, topSilver.getY() + 5.0f, topSilver.getWidth() - 66.0f, 20.0f);
+        g.setColour(juce::Colour(0xfff4f6f8));
+        g.fillRoundedRectangle(nameBox, 3.0f);
+        g.setColour(juce::Colour(0xff8e97a4));
+        g.drawRoundedRectangle(nameBox, 3.0f, 1.0f);
+
+        const juce::String padTitle = juce::String::charToString(static_cast<juce::juce_wchar>(bankChar))
+            + juce::String(localNum) + "  "
+            + (sample ? juce::String(sample->name) : juce::String("Empty Pad"));
+        g.setColour(textDark);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.drawText(padTitle, nameBox.reduced(5.0f, 0.0f), juce::Justification::centredLeft, true);
+
+        // Cool steel-blue FX summary sub-panel (mirroring Structure 2's RexPlayer / FX rows)
+        const juce::ColourGradient steelGrad(steelTop, botSteel.getX(), botSteel.getY(), steelBot, botSteel.getX(), botSteel.getBottom(), false);
+        g.setGradientFill(steelGrad);
+        g.fillRoundedRectangle(botSteel, 3.0f);
+
+        auto drawSubRow = [&](float rowY, const char* tag, const juce::String& info, bool active) {
+            const juce::Rectangle<float> r(botSteel.getX() + 4.0f, rowY, botSteel.getWidth() - 8.0f, 17.0f);
+            g.setColour(juce::Colour(0xff10161e));
+            g.fillRoundedRectangle(r.getX(), r.getY() + 1.5f, 22.0f, 14.0f, 2.0f);
+            g.setColour(active ? accentBright : textMuted);
+            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            g.drawText(tag, r.getX(), r.getY() + 1.5f, 22.0f, 14.0f, juce::Justification::centred);
+
+            g.setColour(textPrimary);
+            g.setFont(juce::Font(juce::FontOptions(10.5f)));
+            g.drawText(info, r.withTrimmedLeft(26.0f), juce::Justification::centredLeft, true);
+        };
+
+        const juce::String modeStr = juce::String(s.oneShot ? "1-Shot" : "Hold")
+            + (s.loop ? " · Loop" : "")
+            + (s.reverse ? " · Rev" : "")
+            + (s.stretchEnabled ? (" · Sync " + juce::String(s.stretchBeats) + "b") : "");
+        const juce::String eqStr = "EQ  L:" + juce::String(s.eqLowDb, 0) + "  M:" + juce::String(s.eqMidDb, 0) + "  H:" + juce::String(s.eqHighDb, 0) + " dB";
+        const juce::String sendStr = "Cmp " + juce::String(static_cast<int>(s.compAmount * 100.0f)) + "% · Del "
+            + juce::String(static_cast<int>(s.delaySend * 100.0f)) + "% · Rev " + juce::String(static_cast<int>(s.reverbSend * 100.0f)) + "%";
+
+        drawSubRow(botSteel.getY() + 4.0f, "SM", modeStr, sample != nullptr);
+        drawSubRow(botSteel.getY() + 23.0f, "FX", eqStr, std::abs(s.eqLowDb) > 0.1f || std::abs(s.eqMidDb) > 0.1f || std::abs(s.eqHighDb) > 0.1f);
+        drawSubRow(botSteel.getY() + 42.0f, "FX", sendStr, s.compAmount > 0.02f || s.delaySend > 0.02f || s.reverbSend > 0.02f);
+
+        g.setColour(borderDark);
+        g.drawRoundedRectangle(card, 4.0f, 1.2f);
+    }
+
+    // 4. Left Rack Slot 2: Transport, Recorder & Project Module
+    if (!rackSlot2Bounds_.isEmpty())
+    {
+        const auto card = rackSlot2Bounds_.toFloat();
+        const auto topSilver = card.withHeight(86.0f);
+        const auto botSteel = card.withTrimmedTop(86.0f);
+
+        const juce::ColourGradient silverGrad(rackSilverTop, topSilver.getX(), topSilver.getY(), rackSilverBot, topSilver.getX(), topSilver.getBottom(), false);
+        g.setGradientFill(silverGrad);
+        g.fillRoundedRectangle(topSilver, 4.0f);
+
+        // Amber vertical indicator bar
+        g.setColour(processor_.getEngine().isSequencerPlaying() ? accentGreen : accentBright);
+        g.fillRect(topSilver.getX() + 2.0f, topSilver.getY() + 3.0f, 6.0f, topSilver.getHeight() - 6.0f);
+
+        // Steel-blue recorder & project sub-panel
+        const juce::ColourGradient steelGrad(steelTop, botSteel.getX(), botSteel.getY(), steelBot, botSteel.getX(), botSteel.getBottom(), false);
+        g.setGradientFill(steelGrad);
+        g.fillRoundedRectangle(botSteel, 3.0f);
+
+        g.setColour(borderDark);
+        g.drawRoundedRectangle(card, 4.0f, 1.2f);
+    }
+
+    // 5. Left Rack Bottom: Authentic Structure 2 Dark Perforated Speaker/Rack Mesh
+    if (!rackMeshBounds_.isEmpty())
+    {
+        const auto m = rackMeshBounds_.toFloat();
+        const juce::ColourGradient meshGrad(juce::Colour(0xff262a31), m.getX(), m.getY(), juce::Colour(0xff14171c), m.getX(), m.getBottom(), false);
+        g.setGradientFill(meshGrad);
+        g.fillRoundedRectangle(m, 4.0f);
+
+        // Micro-perforation dot matrix pattern
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        for (int py = rackMeshBounds_.getY() + 6; py < rackMeshBounds_.getBottom() - 34; py += 5)
+        {
+            for (int px = rackMeshBounds_.getX() + 6; px < rackMeshBounds_.getRight() - 6; px += 5)
+                g.fillRect(px, py, 2, 2);
+        }
+
+        // Status readout neatly embedded at bottom of mesh bay
+        g.setColour(textMuted);
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        const juce::String statusTxt = "VOICES: " + juce::String(static_cast<int>(processor_.getEngine().getActiveVoiceCount())) + " / 32  ·  ASIO READY";
+        g.drawText(statusTxt, rackMeshBounds_.getX() + 8, rackMeshBounds_.getBottom() - 24, rackMeshBounds_.getWidth() - 108, 18, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xff3c434e));
+        g.drawRoundedRectangle(m, 4.0f, 1.0f);
+    }
+
+    // Stereo Master Output Meter & Input Meter
     if (!masterMeterBounds_.isEmpty())
     {
         const auto m = masterMeterBounds_.toFloat();
-        g.setColour(rokaj::ui::colours::bgDark);
+        g.setColour(bezelInner);
         g.fillRoundedRectangle(m, 3.0f);
-
         const float halfH = (m.getHeight() - 3.0f) * 0.5f;
         const float wL = std::clamp(meterL_, 0.0f, 1.0f) * (m.getWidth() - 2.0f);
         const float wR = std::clamp(meterR_, 0.0f, 1.0f) * (m.getWidth() - 2.0f);
-
-        g.setColour(meterL_ > 0.9f ? rokaj::ui::colours::accentRed : rokaj::ui::colours::accentGreen);
-        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + 1.0f, wL, halfH, 2.0f);
-        g.setColour(meterR_ > 0.9f ? rokaj::ui::colours::accentRed : rokaj::ui::colours::accentGreen);
-        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + halfH + 2.0f, wR, halfH, 2.0f);
+        g.setColour(meterL_ > 0.9f ? accentRed : accentGreen);
+        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + 1.0f, wL, halfH, 1.5f);
+        g.setColour(meterR_ > 0.9f ? accentRed : accentGreen);
+        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + halfH + 2.0f, wR, halfH, 1.5f);
     }
 
-    if (activeTab_ == TabMode::Sample && !inputMeterBounds_.isEmpty())
+    if (!inputMeterBounds_.isEmpty())
     {
         const auto m = inputMeterBounds_.toFloat();
-        g.setColour(rokaj::ui::colours::bgDark);
-        g.fillRoundedRectangle(m, 4.0f);
+        g.setColour(bezelInner);
+        g.fillRoundedRectangle(m, 3.0f);
         const float w = std::clamp(meterIn_, 0.0f, 1.0f) * (m.getWidth() - 2.0f);
-        g.setColour(processor_.isRecordingToPad() ? rokaj::ui::colours::accentRed : rokaj::ui::colours::accentCyan);
-        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + 1.0f, w, m.getHeight() - 2.0f, 3.0f);
-        g.setColour(rokaj::ui::colours::border);
-        g.drawRoundedRectangle(m, 4.0f, 1.0f);
+        g.setColour(processor_.isRecordingToPad() ? accentRed : accentBright);
+        g.fillRoundedRectangle(m.getX() + 1.0f, m.getY() + 1.0f, w, m.getHeight() - 2.0f, 2.0f);
+    }
+
+    // 6. Right Main Chassis: Top Tab Dock, Brand Engraving, Curved Silver LCD Bezel & Macro Knob Deck
+    {
+        // Recessed dark chrome tab dock housing the 4 main tabs
+        const auto dock = tabDockBounds_.toFloat().expanded(4.0f, 3.0f);
+        g.setColour(bezelInner);
+        g.fillRoundedRectangle(dock, 6.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.55f));
+        g.drawRoundedRectangle(dock.expanded(1.0f), 7.0f, 1.0f);
+
+        // Top-right metallic engraved mark (mirroring "air Version 1.1.0")
+        const auto brandArea = juce::Rectangle<float>(
+            static_cast<float>(tabDockBounds_.getRight()) + 12.0f,
+            6.0f,
+            static_cast<float>(rightTopBarBounds_.getRight() - tabDockBounds_.getRight()) - 20.0f,
+            34.0f);
+        g.setColour(juce::Colour(0xff2c333d));
+        g.setFont(juce::Font(juce::FontOptions(17.0f, juce::Font::bold)));
+        g.drawText("rokaj", brandArea.withHeight(20.0f), juce::Justification::centredRight);
+        g.setColour(juce::Colour(0xff525b68));
+        g.setFont(juce::Font(juce::FontOptions(10.0f)));
+        g.drawText("Version 2.0 · Win11", brandArea.withTrimmedTop(18.0f), juce::Justification::centredRight);
+
+        // Curved Brushed Silver LCD Surround + Deep Dark Inner Glass Bezel
+        const auto outer = lcdBezelOuterBounds_.toFloat();
+        const juce::ColourGradient bezelGrad(juce::Colour(0xffdfe4ea), outer.getX(), outer.getY(), juce::Colour(0xff9da6b3), outer.getX(), outer.getBottom(), false);
+        g.setGradientFill(bezelGrad);
+        g.fillRoundedRectangle(outer, 12.0f);
+        g.setColour(juce::Colour(0xff5b6370));
+        g.drawRoundedRectangle(outer, 12.0f, 1.4f);
+
+        const auto glass = lcdScreenBounds_.toFloat().expanded(5.0f);
+        g.setColour(bezelInner);
+        g.fillRoundedRectangle(glass, 9.0f);
+        g.setColour(juce::Colour(0xff46505e));
+        g.drawRoundedRectangle(glass, 9.0f, 1.2f);
+
+        // Signature Structure 2 sleek dark recessed slot groove beneath LCD
+        const auto groove = lcdSlotGrooveBounds_.toFloat();
+        g.setColour(bezelInner);
+        g.fillRoundedRectangle(groove, 4.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.25f));
+        g.drawHorizontalLine(static_cast<int>(groove.getBottom()), groove.getX() + 6.0f, groove.getRight() - 6.0f);
+
+        // Deep Recessed Hardware Macro Knob Deck (Bass, Treble, Cutoff, Dirt, Attack, Decay, Master)
+        const auto deck = knobDeckBounds_.toFloat();
+        const juce::ColourGradient deckGrad(knobDeckTop, deck.getX(), deck.getY(), knobDeckBot, deck.getX(), deck.getBottom(), false);
+        g.setGradientFill(deckGrad);
+        g.fillRoundedRectangle(deck, 8.0f);
+        g.setColour(juce::Colour(0xff4e5764));
+        g.drawRoundedRectangle(deck, 8.0f, 1.2f);
+
+        // Subtle vertical divider lines between the 7 knob bays (like Structure 2)
+        const float colW = deck.getWidth() / 7.0f;
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        for (int c = 1; c < 7; ++c)
+        {
+            const float x = deck.getX() + static_cast<float>(c) * colW;
+            g.drawVerticalLine(static_cast<int>(x), deck.getY() + 8.0f, deck.getBottom() - 8.0f);
+        }
     }
 }
 
 void RokajAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds();
+    auto area = getLocalBounds().reduced(8);
 
-    auto header = area.removeFromTop(54).reduced(10, 11);
-    header.removeFromLeft(112);
+    // Split into Left Rack Column (~278 px) and Right Main Chassis
+    const int leftW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.245f), 268, 315);
+    leftRackBounds_ = area.removeFromLeft(leftW);
+    area.removeFromLeft(8);
+    auto rightCol = area;
 
-    // 4 Mode Tabs
-    sampleTabBtn_.setBounds(header.removeFromLeft(66));
-    header.removeFromLeft(3);
-    sequenceTabBtn_.setBounds(header.removeFromLeft(78));
-    header.removeFromLeft(3);
-    mixerTabBtn_.setBounds(header.removeFromLeft(58));
-    header.removeFromLeft(3);
-    performTabBtn_.setBounds(header.removeFromLeft(72));
-    header.removeFromLeft(10);
+    // --- LEFT RACK COLUMN LAYOUT ---
+    auto leftBay = leftRackBounds_.withTrimmedTop(42).reduced(5, 4);
 
-    // Transport
-    playButton_.setBounds(header.removeFromLeft(52));
-    header.removeFromLeft(3);
-    seqRecButton_.setBounds(header.removeFromLeft(64));
-    header.removeFromLeft(3);
-    metroButton_.setBounds(header.removeFromLeft(54));
-    header.removeFromLeft(5);
-    bpmSlider_.setBounds(header.removeFromLeft(82));
-    header.removeFromLeft(5);
-    quantizeCombo_.setBounds(header.removeFromLeft(70));
+    // Bank strip at top of left rack
+    leftBankBarBounds_ = leftBay.removeFromTop(26);
+    {
+        auto bRow = leftBankBarBounds_.reduced(4, 2);
+        bRow.removeFromLeft(38); // "BANK" caption
+        for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
+        {
+            bankButtons_[b].setBounds(bRow.removeFromLeft(32));
+            bRow.removeFromLeft(3);
+        }
+        swapModeButton_.setBounds(bRow.removeFromRight(52));
+    }
 
-    // Right side
-    demoKitButton_.setBounds(header.removeFromRight(48));
-    header.removeFromRight(3);
-    exportButton_.setBounds(header.removeFromRight(54));
-    header.removeFromRight(3);
-    loadButton_.setBounds(header.removeFromRight(44));
-    header.removeFromRight(3);
-    saveButton_.setBounds(header.removeFromRight(44));
-    header.removeFromRight(8);
+    leftBay.removeFromTop(6);
 
-    masterMeterBounds_ = header.removeFromRight(58).reduced(0, 6);
-    header.removeFromRight(5);
-    masterSlider_.setBounds(header.removeFromRight(std::min(80, std::max(46, header.getWidth()))));
+    // Slot 1: Selected Pad Silver Patch Module (132 px)
+    rackSlot1Bounds_ = leftBay.removeFromTop(132);
+    {
+        auto s1 = rackSlot1Bounds_;
+        auto silverTop = s1.removeFromTop(68);
+        auto row1 = silverTop.removeFromTop(28).reduced(4, 4);
+        rackLoadBtn_.setBounds(row1.removeFromRight(48));
 
-    auto body = area.reduced(12, 10);
+        auto row2 = silverTop.reduced(12, 4);
+        rackSoloBtn_.setBounds(row2.removeFromLeft(24).reduced(0, 4));
+        row2.removeFromLeft(3);
+        rackMuteBtn_.setBounds(row2.removeFromLeft(24).reduced(0, 4));
+        row2.removeFromLeft(6);
+        rackPadPanSlider_.setBounds(row2.removeFromRight(62));
+        row2.removeFromRight(4);
+        rackPadVolSlider_.setBounds(row2);
+    }
 
+    leftBay.removeFromTop(8);
+
+    // Slot 2: Transport, Recorder & Project Controls (168 px)
+    rackSlot2Bounds_ = leftBay.removeFromTop(168);
+    {
+        auto s2 = rackSlot2Bounds_;
+        auto silverTop = s2.removeFromTop(86).reduced(12, 5);
+        auto tRow1 = silverTop.removeFromTop(24);
+        const int tBtnW = (tRow1.getWidth() - 8) / 3;
+        playButton_.setBounds(tRow1.removeFromLeft(tBtnW));
+        tRow1.removeFromLeft(4);
+        seqRecButton_.setBounds(tRow1.removeFromLeft(tBtnW));
+        tRow1.removeFromLeft(4);
+        metroButton_.setBounds(tRow1);
+
+        silverTop.removeFromTop(5);
+        auto tRow2 = silverTop.removeFromTop(24);
+        bpmSlider_.setBounds(tRow2.removeFromLeft(static_cast<int>(tRow2.getWidth() * 0.54f)));
+        tRow2.removeFromLeft(5);
+        quantizeCombo_.setBounds(tRow2);
+
+        silverTop.removeFromTop(5);
+        masterMeterBounds_ = silverTop.removeFromTop(12);
+
+        auto steelBot = s2.reduced(6, 5);
+        auto rRow1 = steelBot.removeFromTop(24);
+        recSourceCombo_.setBounds(rRow1.removeFromLeft(94));
+        rRow1.removeFromLeft(5);
+        recPadButton_.setBounds(rRow1);
+
+        steelBot.removeFromTop(4);
+        inputMeterBounds_ = steelBot.removeFromTop(10);
+
+        steelBot.removeFromTop(6);
+        auto pRow = steelBot.removeFromTop(24);
+        const int pBtnW = (pRow.getWidth() - 12) / 4;
+        saveButton_.setBounds(pRow.removeFromLeft(pBtnW));
+        pRow.removeFromLeft(4);
+        loadButton_.setBounds(pRow.removeFromLeft(pBtnW));
+        pRow.removeFromLeft(4);
+        exportButton_.setBounds(pRow.removeFromLeft(pBtnW));
+        pRow.removeFromLeft(4);
+        demoKitButton_.setBounds(pRow);
+    }
+
+    leftBay.removeFromTop(8);
+
+    // Remaining lower-left area: Perforated Rack Mesh + MIDI -> KEYS button
+    rackMeshBounds_ = leftBay;
+    chromaticToggle_.setBounds(rackMeshBounds_.getRight() - 94, rackMeshBounds_.getBottom() - 26, 86, 20);
+
+    // --- RIGHT MAIN CHASSIS LAYOUT ---
+    rightTopBarBounds_ = rightCol.removeFromTop(40);
+    {
+        const int tabW = 92;
+        const int totalTabsW = tabW * 4 + 9;
+        const int dockX = rightTopBarBounds_.getX() + std::max(8, (rightTopBarBounds_.getWidth() - totalTabsW) / 2 - 42);
+        tabDockBounds_ = juce::Rectangle<int>(dockX, rightTopBarBounds_.getY() + 5, totalTabsW, 28);
+
+        auto tr = tabDockBounds_;
+        sampleTabBtn_.setBounds(tr.removeFromLeft(tabW));
+        tr.removeFromLeft(3);
+        sequenceTabBtn_.setBounds(tr.removeFromLeft(tabW));
+        tr.removeFromLeft(3);
+        mixerTabBtn_.setBounds(tr.removeFromLeft(tabW));
+        tr.removeFromLeft(3);
+        performTabBtn_.setBounds(tr.removeFromLeft(tabW));
+    }
+
+    // Bottom always-visible Realistic 3-Octave Piano Keyboard (76 px)
+    keyboardBounds_ = rightCol.removeFromBottom(76);
+    chromaticKeyboard_.setBounds(keyboardBounds_);
+    rightCol.removeFromBottom(6);
+
+    // Bottom 7 Glowing Hardware Macro Knobs Deck (102 px)
+    knobDeckBounds_ = rightCol.removeFromBottom(102);
+    {
+        auto deck = knobDeckBounds_.reduced(8, 6);
+        const int colW = deck.getWidth() / 7;
+        auto placeMacro = [&](juce::Slider& s, juce::Label& l, bool isMaster) {
+            auto col = deck.removeFromLeft(colW);
+            l.setBounds(col.removeFromTop(18));
+            s.setBounds(isMaster ? col.reduced(2, 0) : col.reduced(6, 2));
+        };
+        placeMacro(macroBassSlider_, macroBassLabel_, false);
+        placeMacro(macroTrebleSlider_, macroTrebleLabel_, false);
+        placeMacro(macroCutoffSlider_, macroCutoffLabel_, false);
+        placeMacro(macroDirtSlider_, macroDirtLabel_, false);
+        placeMacro(macroAttackSlider_, macroAttackLabel_, false);
+        placeMacro(macroDecaySlider_, macroDecayLabel_, false);
+        placeMacro(macroMasterSlider_, macroMasterLabel_, true);
+    }
+
+    rightCol.removeFromBottom(6);
+
+    // Central Beveled Silver LCD Frame + Recessed Dark Slot Groove
+    lcdBezelOuterBounds_ = rightCol;
+    auto innerBezel = lcdBezelOuterBounds_.reduced(12, 10);
+    lcdSlotGrooveBounds_ = innerBezel.removeFromBottom(12).reduced(6, 0);
+    innerBezel.removeFromBottom(8);
+    lcdScreenBounds_ = innerBezel.reduced(4);
+
+    // Place active view cleanly inside the central LCD screen
     if (activeTab_ == TabMode::Sample)
     {
-        const int leftW = static_cast<int>(static_cast<float>(body.getWidth()) * 0.51f);
-        auto leftCol = body.removeFromLeft(leftW);
-        body.removeFromLeft(12);
-        auto rightCol = body;
-
-        auto padBar = leftCol.removeFromTop(28);
-        for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
-        {
-            bankButtons_[b].setBounds(padBar.removeFromLeft(32));
-            padBar.removeFromLeft(3);
-        }
-        padBar.removeFromLeft(4);
-        swapModeButton_.setBounds(padBar.removeFromLeft(50));
-
-        chromaticToggle_.setBounds(padBar.removeFromRight(52));
-        padBar.removeFromRight(5);
-        recPadButton_.setBounds(padBar.removeFromRight(82));
-        padBar.removeFromRight(5);
-        recSourceCombo_.setBounds(padBar.removeFromRight(82));
-        padBar.removeFromRight(5);
-        inputMeterBounds_ = padBar.reduced(2, 5);
-
-        leftCol.removeFromTop(8);
-
-        if (chromaticToggle_.getToggleState())
-        {
-            auto keysArea = leftCol.removeFromBottom(84);
-            leftCol.removeFromBottom(8);
-            chromaticKeyboard_.setBounds(keysArea);
-        }
-
-        padGrid_.setBounds(leftCol);
-        waveformEditor_.setBounds(rightCol);
+        auto lcd = lcdScreenBounds_.reduced(4);
+        const int padW = static_cast<int>(static_cast<float>(lcd.getWidth()) * 0.49f);
+        padGrid_.setBounds(lcd.removeFromLeft(padW));
+        lcd.removeFromLeft(8);
+        waveformEditor_.setBounds(lcd);
     }
-    else if (activeTab_ == TabMode::Sequence || activeTab_ == TabMode::Mixer)
+    else if (activeTab_ == TabMode::Sequence)
     {
-        auto bankBar = body.removeFromTop(26);
-        for (std::size_t b = 0; b < rokaj::dsp::kNumBanks; ++b)
-        {
-            bankButtons_[b].setBounds(bankBar.removeFromLeft(38));
-            bankBar.removeFromLeft(4);
-        }
-        body.removeFromTop(8);
-
-        if (activeTab_ == TabMode::Sequence)
-            sequencerView_.setBounds(body);
-        else
-            mixerView_.setBounds(body);
+        sequencerView_.setBounds(lcdScreenBounds_.reduced(3));
+    }
+    else if (activeTab_ == TabMode::Mixer)
+    {
+        mixerView_.setBounds(lcdScreenBounds_.reduced(3));
     }
     else if (activeTab_ == TabMode::Perform)
     {
-        performView_.setBounds(body);
+        performView_.setBounds(lcdScreenBounds_.reduced(3));
     }
 }
 
@@ -562,6 +1007,7 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
                 processor_.setSelectedPad(padIdx);
                 processor_.triggerPadFromUi(padIdx, 0.95f, 0, false);
                 waveformEditor_.syncFromSelectedPad();
+                syncRackAndMacros();
             }
             return true;
         }
@@ -584,6 +1030,23 @@ bool RokajAudioProcessorEditor::keyStateChanged(bool)
         }
     }
     return handled;
+}
+
+void RokajAudioProcessorEditor::openLoadSampleForSelectedPad()
+{
+    const std::size_t pad = processor_.getSelectedPad();
+    fileChooser_ = std::make_unique<juce::FileChooser>(
+        "Load Audio Sample",
+        juce::File {},
+        processor_.getFileIO().getWildcardForAllFormats());
+
+    fileChooser_->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this, pad](const juce::FileChooser& chooser) {
+            const auto f = chooser.getResult();
+            if (f.existsAsFile() && processor_.loadAudioFileToPad(pad, f))
+                refreshAllViews();
+        });
 }
 
 void RokajAudioProcessorEditor::openSaveProjectDialog()

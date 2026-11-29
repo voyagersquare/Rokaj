@@ -19,10 +19,9 @@ public:
 
 private:
     static constexpr int kMinSemitone = -12;
-    static constexpr int kMaxSemitone = 12;
+    static constexpr int kMaxSemitone = 24; // 3 full octaves (C2..C5) matching Structure 2 bottom keyboard
 
     [[nodiscard]] int getSemitoneAtPosition(juce::Point<int> pos) const noexcept;
-    [[nodiscard]] static bool isBlackKey(int semitone) noexcept;
     void triggerSemitone(int semitone);
     void releaseActiveSemitone();
 
