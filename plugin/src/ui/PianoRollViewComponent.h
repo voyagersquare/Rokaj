@@ -86,9 +86,9 @@ private:
     static constexpr int kMinMidiNote = 36; // C2
     static constexpr int kMaxMidiNote = 96; // C7
     static constexpr int kNumMidiNotes = kMaxMidiNote - kMinMidiNote + 1; // 61 keys
-    static constexpr float kKeyWidth = 58.0f;
-    static constexpr float kRulerHeight = 20.0f;
-    static constexpr float kRowHeight = 14.0f;
+    static constexpr float kKeyWidth = 68.0f;
+    static constexpr float kRulerHeight = 24.0f;
+    static constexpr float kRowHeight = 16.0f;
 
     RokajAudioProcessor& processor_;
     bool suppressCallbacks_ = false;

@@ -11,7 +11,8 @@ enum class FavoriteKind : int
     Sample = 0,
     VstEffect = 1,
     VstInstrument = 2,
-    BuiltInFx = 3
+    BuiltInFx = 3,
+    SampleFolder = 4
 };
 
 struct FavoriteItem

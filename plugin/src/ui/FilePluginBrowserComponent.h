@@ -36,8 +36,9 @@ private:
     enum class BrowserTab
     {
         Samples = 0,
-        Plugins = 1,
-        Favorites = 2
+        FavoriteSamples = 1,
+        Plugins = 2,
+        FavoritePlugins = 3
     };
 
     enum class PluginFilter
@@ -91,10 +92,11 @@ private:
     juce::File currentDirectory_;
     std::vector<BrowserEntry> entries_;
 
-    // Header tab buttons
-    juce::TextButton samplesTabBtn_ { "Samples" };
-    juce::TextButton pluginsTabBtn_ { "VST / FX" };
-    juce::TextButton favsTabBtn_    { "Favs" };
+    // Header tab buttons (4 dedicated containers)
+    juce::TextButton samplesTabBtn_    { "Samples" };
+    juce::TextButton favSamplesTabBtn_ { "Fav Smpl" };
+    juce::TextButton pluginsTabBtn_    { "VST / FX" };
+    juce::TextButton favPluginsTabBtn_ { "Fav VST" };
 
     // Live search bar
     juce::TextEditor searchBox_;

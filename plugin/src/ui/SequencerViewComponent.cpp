@@ -663,47 +663,47 @@ void SequencerViewComponent::resized()
     auto area = getLocalBounds().reduced(8);
 
     // Row 1: Pattern selectors P1..P8 (left) + Edit actions (right)
-    auto topRow1 = area.removeFromTop(26);
+    auto topRow1 = area.removeFromTop(28);
     for (std::size_t i = 0; i < rokaj::dsp::kNumPatterns; ++i)
     {
-        patternButtons_[i].setBounds(topRow1.removeFromLeft(34));
+        patternButtons_[i].setBounds(topRow1.removeFromLeft(38));
         topRow1.removeFromLeft(3);
     }
 
-    bounceButton_.setBounds(topRow1.removeFromRight(66));
+    bounceButton_.setBounds(topRow1.removeFromRight(78));
     topRow1.removeFromRight(4);
-    copyNextButton_.setBounds(topRow1.removeFromRight(64));
+    copyNextButton_.setBounds(topRow1.removeFromRight(76));
     topRow1.removeFromRight(4);
-    clearPatternButton_.setBounds(topRow1.removeFromRight(50));
+    clearPatternButton_.setBounds(topRow1.removeFromRight(60));
     topRow1.removeFromRight(6);
-    countInButton_.setBounds(topRow1.removeFromRight(72));
+    countInButton_.setBounds(topRow1.removeFromRight(86));
     topRow1.removeFromRight(6);
-    redoButton_.setBounds(topRow1.removeFromRight(48));
+    redoButton_.setBounds(topRow1.removeFromRight(58));
     topRow1.removeFromRight(3);
-    undoButton_.setBounds(topRow1.removeFromRight(48));
+    undoButton_.setBounds(topRow1.removeFromRight(58));
 
     area.removeFromTop(5);
 
     // Row 2: Pattern bar length & scroll navigation (left) + Swing (right)
-    auto topRow2 = area.removeFromTop(24);
-    barsCombo_.setBounds(topRow2.removeFromLeft(78));
+    auto topRow2 = area.removeFromTop(28);
+    barsCombo_.setBounds(topRow2.removeFromLeft(94));
     topRow2.removeFromLeft(8);
-    prevBarButton_.setBounds(topRow2.removeFromLeft(26));
-    pageLabel_.setBounds(topRow2.removeFromLeft(80));
-    nextBarButton_.setBounds(topRow2.removeFromLeft(26));
+    prevBarButton_.setBounds(topRow2.removeFromLeft(30));
+    pageLabel_.setBounds(topRow2.removeFromLeft(94));
+    nextBarButton_.setBounds(topRow2.removeFromLeft(30));
 
-    swingSlider_.setBounds(topRow2.removeFromRight(136));
-    topRow2.removeFromRight(4);
-    swingLabel_.setBounds(topRow2.removeFromRight(46));
+    swingSlider_.setBounds(topRow2.removeFromRight(156));
+    topRow2.removeFromRight(5);
+    swingLabel_.setBounds(topRow2.removeFromRight(56));
 
-    auto songBar = area.removeFromBottom(30);
+    auto songBar = area.removeFromBottom(32);
     area.removeFromBottom(6);
 
-    songModeButton_.setBounds(songBar.removeFromLeft(90));
+    songModeButton_.setBounds(songBar.removeFromLeft(106));
     songBar.removeFromLeft(6);
-    addChainButton_.setBounds(songBar.removeFromLeft(74));
+    addChainButton_.setBounds(songBar.removeFromLeft(88));
     songBar.removeFromLeft(6);
-    clearChainButton_.setBounds(songBar.removeFromRight(82));
+    clearChainButton_.setBounds(songBar.removeFromRight(96));
     songBar.removeFromRight(6);
     songChainArea_ = songBar;
 

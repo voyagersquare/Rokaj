@@ -14,16 +14,18 @@ FilePluginBrowserComponent::FilePluginBrowserComponent(RokajAudioProcessor& proc
     if (!currentDirectory_.isDirectory())
         currentDirectory_ = juce::File::getSpecialLocation(juce::File::userHomeDirectory);
 
-    // Top 3 tabs: Samples | VST / FX | Favs
-    favsTabBtn_.setButtonText(juce::String::fromUTF8("\xe2\x98\x85 Favs"));
-    for (auto* btn : { &samplesTabBtn_, &pluginsTabBtn_, &favsTabBtn_ })
+    // Top 4 tabs: Samples | ★ Samples | VST / FX | ★ Plugins
+    favSamplesTabBtn_.setButtonText(juce::String::fromUTF8("\xe2\x98\x85 Samples"));
+    favPluginsTabBtn_.setButtonText(juce::String::fromUTF8("\xe2\x98\x85 Plugins"));
+    for (auto* btn : { &samplesTabBtn_, &favSamplesTabBtn_, &pluginsTabBtn_, &favPluginsTabBtn_ })
     {
         btn->setClickingTogglesState(false);
         addAndMakeVisible(*btn);
     }
     samplesTabBtn_.onClick = [this] { setActiveTab(BrowserTab::Samples); };
+    favSamplesTabBtn_.onClick = [this] { setActiveTab(BrowserTab::FavoriteSamples); };
     pluginsTabBtn_.onClick = [this] { setActiveTab(BrowserTab::Plugins); };
-    favsTabBtn_.onClick = [this] { setActiveTab(BrowserTab::Favorites); };
+    favPluginsTabBtn_.onClick = [this] { setActiveTab(BrowserTab::FavoritePlugins); };
 
     // Live search bar
     searchBox_.setTextToShowWhenEmpty("Search samples, VST3, FX...", colours::textMuted.withAlpha(0.65f));
@@ -31,7 +33,7 @@ FilePluginBrowserComponent::FilePluginBrowserComponent(RokajAudioProcessor& proc
     searchBox_.setColour(juce::TextEditor::outlineColourId, colours::border);
     searchBox_.setColour(juce::TextEditor::focusedOutlineColourId, colours::accent);
     searchBox_.setColour(juce::TextEditor::textColourId, colours::textPrimary);
-    searchBox_.setFont(juce::Font(juce::FontOptions(11.5f)));
+    searchBox_.setFont(juce::Font(juce::FontOptions(13.0f)));
     searchBox_.onTextChange = [this] { rebuildEntries(); };
     addAndMakeVisible(searchBox_);
 
@@ -51,7 +53,7 @@ FilePluginBrowserComponent::FilePluginBrowserComponent(RokajAudioProcessor& proc
     };
     folderBtn_.setTooltip("Browse sample folder or quick jump");
     folderBtn_.onClick = [this] { showFolderMenu(); };
-    pathLabel_.setFont(juce::Font(juce::FontOptions(10.0f)));
+    pathLabel_.setFont(juce::Font(juce::FontOptions(11.5f)));
     pathLabel_.setColour(juce::Label::textColourId, colours::textMuted);
     pathLabel_.setMinimumHorizontalScale(0.75f);
     addAndMakeVisible(upDirBtn_);
@@ -86,13 +88,13 @@ FilePluginBrowserComponent::FilePluginBrowserComponent(RokajAudioProcessor& proc
     addScanDirBtn_.setTooltip("Scan a custom VST3 folder");
     addScanDirBtn_.onClick = [this] { openCustomPluginFolderScan(); };
 
-    statusLabel_.setFont(juce::Font(juce::FontOptions(10.0f)));
+    statusLabel_.setFont(juce::Font(juce::FontOptions(11.5f)));
     statusLabel_.setColour(juce::Label::textColourId, colours::textMuted);
     addChildComponent(statusLabel_);
 
     // ListBox
     listBox_.setModel(this);
-    listBox_.setRowHeight(22);
+    listBox_.setRowHeight(26);
     listBox_.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff10151c));
     listBox_.setColour(juce::ListBox::outlineColourId, colours::border.withAlpha(0.7f));
     listBox_.setOutlineThickness(1);
@@ -130,11 +132,13 @@ void FilePluginBrowserComponent::setActiveTab(BrowserTab tab)
     };
 
     styleTab(samplesTabBtn_, tab == BrowserTab::Samples);
+    styleTab(favSamplesTabBtn_, tab == BrowserTab::FavoriteSamples);
     styleTab(pluginsTabBtn_, tab == BrowserTab::Plugins);
-    styleTab(favsTabBtn_, tab == BrowserTab::Favorites);
+    styleTab(favPluginsTabBtn_, tab == BrowserTab::FavoritePlugins);
 
     const bool isSamples = (tab == BrowserTab::Samples);
     const bool isPlugins = (tab == BrowserTab::Plugins);
+    const bool isFavs = (tab == BrowserTab::FavoriteSamples || tab == BrowserTab::FavoritePlugins);
 
     upDirBtn_.setVisible(isSamples);
     folderBtn_.setVisible(isSamples);
@@ -145,7 +149,7 @@ void FilePluginBrowserComponent::setActiveTab(BrowserTab tab)
     filterInstBtn_.setVisible(isPlugins);
     scanBtn_.setVisible(isPlugins);
     addScanDirBtn_.setVisible(isPlugins);
-    statusLabel_.setVisible(isPlugins || tab == BrowserTab::Favorites);
+    statusLabel_.setVisible(isPlugins || isFavs);
 
     resized();
     rebuildEntries();
@@ -181,11 +185,11 @@ rokaj::io::FavoriteKind FilePluginBrowserComponent::toFavoriteKind(EntryKind kin
 {
     switch (kind)
     {
+        case EntryKind::Directory:     return rokaj::io::FavoriteKind::SampleFolder;
         case EntryKind::Sample:        return rokaj::io::FavoriteKind::Sample;
         case EntryKind::BuiltInFx:     return rokaj::io::FavoriteKind::BuiltInFx;
         case EntryKind::VstEffect:     return rokaj::io::FavoriteKind::VstEffect;
         case EntryKind::VstInstrument: return rokaj::io::FavoriteKind::VstInstrument;
-        case EntryKind::Directory:     return rokaj::io::FavoriteKind::Sample;
     }
     return rokaj::io::FavoriteKind::Sample;
 }
@@ -218,12 +222,13 @@ void FilePluginBrowserComponent::rebuildEntries()
             {
                 if (d.getFileName().startsWithChar('.'))
                     continue;
+                const auto full = d.getFullPathName();
                 entries_.push_back(BrowserEntry {
                     .kind = EntryKind::Directory,
-                    .id = d.getFullPathName(),
+                    .id = full,
                     .displayName = d.getFileName(),
                     .subtitle = "DIR",
-                    .isFavorite = false
+                    .isFavorite = favs.isFavorite(rokaj::io::FavoriteKind::SampleFolder, full)
                 });
             }
 
@@ -272,6 +277,35 @@ void FilePluginBrowserComponent::rebuildEntries()
                 return a.displayName.compareIgnoreCase(b.displayName) < 0;
             });
         }
+    }
+    else if (activeTab_ == BrowserTab::FavoriteSamples)
+    {
+        for (const auto& item : favs.getItems())
+        {
+            if (item.kind != rokaj::io::FavoriteKind::Sample && item.kind != rokaj::io::FavoriteKind::SampleFolder)
+                continue;
+            if (query.isNotEmpty()
+                && !item.name.toLowerCase().contains(query)
+                && !item.manufacturer.toLowerCase().contains(query))
+                continue;
+
+            const auto kind = (item.kind == rokaj::io::FavoriteKind::SampleFolder)
+                ? EntryKind::Directory
+                : EntryKind::Sample;
+
+            entries_.push_back(BrowserEntry {
+                .kind = kind,
+                .id = item.id,
+                .displayName = item.name,
+                .subtitle = item.manufacturer,
+                .isFavorite = true
+            });
+        }
+        statusLabel_.setText(
+            entries_.empty()
+                ? "Right-click any Sample or Folder -> Add to Favorites"
+                : (juce::String(static_cast<int>(entries_.size())) + " favorite samples / folders"),
+            juce::dontSendNotification);
     }
     else if (activeTab_ == BrowserTab::Plugins)
     {
@@ -344,22 +378,25 @@ void FilePluginBrowserComponent::rebuildEntries()
         else
             statusLabel_.setText("6 Built-In · " + juce::String(plugins.size()) + " VST3 (click Scan)", juce::dontSendNotification);
     }
-    else // BrowserTab::Favorites
+    else // BrowserTab::FavoritePlugins
     {
         for (const auto& item : favs.getItems())
         {
+            if (item.kind == rokaj::io::FavoriteKind::Sample || item.kind == rokaj::io::FavoriteKind::SampleFolder)
+                continue;
             if (query.isNotEmpty()
                 && !item.name.toLowerCase().contains(query)
                 && !item.manufacturer.toLowerCase().contains(query))
                 continue;
 
-            EntryKind kind = EntryKind::Sample;
+            EntryKind kind = EntryKind::VstEffect;
             switch (item.kind)
             {
-                case rokaj::io::FavoriteKind::Sample:        kind = EntryKind::Sample; break;
                 case rokaj::io::FavoriteKind::BuiltInFx:     kind = EntryKind::BuiltInFx; break;
                 case rokaj::io::FavoriteKind::VstEffect:     kind = EntryKind::VstEffect; break;
                 case rokaj::io::FavoriteKind::VstInstrument: kind = EntryKind::VstInstrument; break;
+                case rokaj::io::FavoriteKind::Sample:
+                case rokaj::io::FavoriteKind::SampleFolder:  continue;
             }
 
             entries_.push_back(BrowserEntry {
@@ -372,8 +409,8 @@ void FilePluginBrowserComponent::rebuildEntries()
         }
         statusLabel_.setText(
             entries_.empty()
-                ? "Right-click any Sample or VST/FX to add"
-                : (juce::String(static_cast<int>(entries_.size())) + " favorites (drag to pad or FX slot)"),
+                ? "Right-click any VST3 or Built-In FX -> Add to Favorites"
+                : (juce::String(static_cast<int>(entries_.size())) + " favorite plugins (drag to INST / FX slot)"),
             juce::dontSendNotification);
     }
 
@@ -440,26 +477,26 @@ void FilePluginBrowserComponent::paintListBoxItem(
             break;
     }
 
-    const juce::Rectangle<float> badgeRect(5.0f, 3.0f, 32.0f, static_cast<float>(height - 6));
+    const juce::Rectangle<float> badgeRect(5.0f, 3.0f, 38.0f, static_cast<float>(height - 6));
     g.setColour(tagCol.withAlpha(0.20f));
     g.fillRoundedRectangle(badgeRect, 3.0f);
     g.setColour(tagCol);
-    g.drawRoundedRectangle(badgeRect, 3.0f, 0.8f);
-    g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+    g.drawRoundedRectangle(badgeRect, 3.0f, 0.9f);
+    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
     g.drawText(tag, badgeRect, juce::Justification::centred, false);
 
     int rightMargin = 6;
     if (entry.isFavorite)
     {
         g.setColour(colours::accentBright);
-        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-        g.drawText(juce::String::fromUTF8("\xe2\x98\x85"), width - 18, 0, 15, height, juce::Justification::centred);
-        rightMargin = 20;
+        g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+        g.drawText(juce::String::fromUTF8("\xe2\x98\x85"), width - 22, 0, 18, height, juce::Justification::centred);
+        rightMargin = 24;
     }
 
     g.setColour(rowIsSelected ? juce::Colours::white : colours::textPrimary);
-    g.setFont(juce::Font(juce::FontOptions(11.0f, entry.kind == EntryKind::Directory ? juce::Font::bold : juce::Font::plain)));
-    g.drawText(entry.displayName, 42, 0, std::max(10, width - 42 - rightMargin), height, juce::Justification::centredLeft, true);
+    g.setFont(juce::Font(juce::FontOptions(13.0f, entry.kind == EntryKind::Directory ? juce::Font::bold : juce::Font::plain)));
+    g.drawText(entry.displayName, 48, 0, std::max(10, width - 48 - rightMargin), height, juce::Justification::centredLeft, true);
 }
 
 void FilePluginBrowserComponent::listBoxItemClicked(int row, const juce::MouseEvent& event)
@@ -492,6 +529,8 @@ void FilePluginBrowserComponent::listBoxItemDoubleClicked(int row, const juce::M
     switch (entry.kind)
     {
         case EntryKind::Directory:
+            if (activeTab_ != BrowserTab::Samples)
+                setActiveTab(BrowserTab::Samples);
             navigateToDirectory(juce::File(entry.id));
             break;
 
@@ -589,21 +628,46 @@ void FilePluginBrowserComponent::showEntryContextMenu(const BrowserEntry& entry)
 {
     juce::PopupMenu menu;
     const std::size_t pad = processor_.getSelectedPad();
+    const auto favKind = toFavoriteKind(entry.kind);
+    const bool alreadyFav = processor_.getFavorites().isFavorite(favKind, entry.id);
 
     if (entry.kind == EntryKind::Directory)
     {
         menu.addItem(1, "Open Folder");
-        menu.showMenuAsync(juce::PopupMenu::Options {}, [this, entry](int choice) {
+        menu.addSeparator();
+        menu.addItem(
+            10,
+            alreadyFav
+                ? "Remove Folder from Favorite Samples"
+                : juce::String::fromUTF8("\xe2\x98\x85 Add Folder to Favorite Samples"));
+
+        menu.showMenuAsync(juce::PopupMenu::Options {}, [this, entry, favKind](int choice) {
             if (choice == 1)
+            {
+                if (activeTab_ != BrowserTab::Samples)
+                    setActiveTab(BrowserTab::Samples);
                 navigateToDirectory(juce::File(entry.id));
+            }
+            else if (choice == 10)
+            {
+                processor_.getFavorites().toggleFavorite(rokaj::io::FavoriteItem {
+                    .kind = favKind,
+                    .id = entry.id,
+                    .name = entry.displayName,
+                    .manufacturer = "DIR"
+                });
+                rebuildEntries();
+            }
         });
         return;
     }
 
-    const auto favKind = toFavoriteKind(entry.kind);
-    const bool alreadyFav = processor_.getFavorites().isFavorite(favKind, entry.id);
-
-    menu.addItem(10, alreadyFav ? "Remove from Favorites" : juce::String::fromUTF8("\xe2\x98\x85 Add to Favorites"));
+    const bool isSampleItem = (entry.kind == EntryKind::Sample);
+    menu.addItem(
+        10,
+        alreadyFav
+            ? (isSampleItem ? "Remove from Favorite Samples" : "Remove from Favorite Plugins")
+            : juce::String::fromUTF8(isSampleItem ? "\xe2\x98\x85 Add to Favorite Samples" : "\xe2\x98\x85 Add to Favorite Plugins"));
     menu.addSeparator();
 
     if (entry.kind == EntryKind::Sample)
@@ -618,7 +682,7 @@ void FilePluginBrowserComponent::showEntryContextMenu(const BrowserEntry& entry)
     }
     else if (entry.kind == EntryKind::VstInstrument)
     {
-        menu.addItem(40, "Load VST3 Instrument to Selected Pad");
+        menu.addItem(40, "Load VST3 Instrument to Slot 1 (INST)");
     }
 
     menu.showMenuAsync(juce::PopupMenu::Options {}, [this, entry, favKind, pad](int choice) {
@@ -746,20 +810,25 @@ void FilePluginBrowserComponent::resized()
 {
     auto area = getLocalBounds().reduced(5);
 
-    // Row 1: 3 Browser Tabs
-    auto tabRow = area.removeFromTop(22);
-    const int tabW = (tabRow.getWidth() - 6) / 3;
-    samplesTabBtn_.setBounds(tabRow.removeFromLeft(tabW));
+    // Row 1: 4 Browser Containers (Samples | ★ Samples | VST / FX | ★ Plugins)
+    auto tabRow = area.removeFromTop(26);
+    const int availW = std::max(40, tabRow.getWidth() - 9);
+    const int wSamples = static_cast<int>(static_cast<float>(availW) * 0.23f);
+    const int wFavSmpl = static_cast<int>(static_cast<float>(availW) * 0.27f);
+    const int wPlugins = static_cast<int>(static_cast<float>(availW) * 0.23f);
+    samplesTabBtn_.setBounds(tabRow.removeFromLeft(wSamples));
     tabRow.removeFromLeft(3);
-    pluginsTabBtn_.setBounds(tabRow.removeFromLeft(tabW));
+    favSamplesTabBtn_.setBounds(tabRow.removeFromLeft(wFavSmpl));
     tabRow.removeFromLeft(3);
-    favsTabBtn_.setBounds(tabRow);
+    pluginsTabBtn_.setBounds(tabRow.removeFromLeft(wPlugins));
+    tabRow.removeFromLeft(3);
+    favPluginsTabBtn_.setBounds(tabRow);
 
     area.removeFromTop(4);
 
     // Row 2: Live search bar + Clear button
-    auto searchRow = area.removeFromTop(22);
-    clearSearchBtn_.setBounds(searchRow.removeFromRight(22));
+    auto searchRow = area.removeFromTop(25);
+    clearSearchBtn_.setBounds(searchRow.removeFromRight(25));
     searchRow.removeFromRight(3);
     searchBox_.setBounds(searchRow);
 
@@ -768,34 +837,34 @@ void FilePluginBrowserComponent::resized()
     // Row 3: Contextual toolbar
     if (activeTab_ == BrowserTab::Samples)
     {
-        auto bar = area.removeFromTop(20);
-        upDirBtn_.setBounds(bar.removeFromLeft(30));
+        auto bar = area.removeFromTop(24);
+        upDirBtn_.setBounds(bar.removeFromLeft(36));
         bar.removeFromLeft(3);
-        folderBtn_.setBounds(bar.removeFromLeft(62));
-        bar.removeFromLeft(4);
+        folderBtn_.setBounds(bar.removeFromLeft(74));
+        bar.removeFromLeft(5);
         pathLabel_.setBounds(bar);
         area.removeFromTop(4);
     }
     else if (activeTab_ == BrowserTab::Plugins)
     {
-        auto bar = area.removeFromTop(20);
-        filterAllBtn_.setBounds(bar.removeFromLeft(32));
+        auto bar = area.removeFromTop(24);
+        filterAllBtn_.setBounds(bar.removeFromLeft(38));
         bar.removeFromLeft(2);
-        filterFxBtn_.setBounds(bar.removeFromLeft(30));
+        filterFxBtn_.setBounds(bar.removeFromLeft(36));
         bar.removeFromLeft(2);
-        filterInstBtn_.setBounds(bar.removeFromLeft(36));
+        filterInstBtn_.setBounds(bar.removeFromLeft(44));
         bar.removeFromLeft(4);
-        addScanDirBtn_.setBounds(bar.removeFromRight(36));
+        addScanDirBtn_.setBounds(bar.removeFromRight(46));
         bar.removeFromRight(3);
         scanBtn_.setBounds(bar);
 
         area.removeFromTop(3);
-        statusLabel_.setBounds(area.removeFromTop(15));
+        statusLabel_.setBounds(area.removeFromTop(18));
         area.removeFromTop(3);
     }
-    else // Favorites
+    else // FavoriteSamples / FavoritePlugins
     {
-        statusLabel_.setBounds(area.removeFromTop(16));
+        statusLabel_.setBounds(area.removeFromTop(19));
         area.removeFromTop(3);
     }
 

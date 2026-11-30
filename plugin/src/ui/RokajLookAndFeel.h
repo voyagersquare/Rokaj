@@ -102,6 +102,57 @@ public:
         g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
     }
 
+    juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override
+    {
+        return juce::Font(juce::FontOptions(std::clamp(static_cast<float>(buttonHeight) * 0.50f, 11.5f, 14.5f), juce::Font::bold));
+    }
+
+    juce::Font getComboBoxFont(juce::ComboBox& box) override
+    {
+        return juce::Font(juce::FontOptions(std::clamp(static_cast<float>(box.getHeight()) * 0.50f, 12.0f, 14.0f), juce::Font::bold));
+    }
+
+    juce::Font getPopupMenuFont() override
+    {
+        return juce::Font(juce::FontOptions(14.5f));
+    }
+
+    void drawComboBox(
+        juce::Graphics& g,
+        int width,
+        int height,
+        bool /*isButtonDown*/,
+        int /*buttonX*/,
+        int /*buttonY*/,
+        int /*buttonW*/,
+        int /*buttonH*/,
+        juce::ComboBox& box) override
+    {
+        const auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)).reduced(0.5f);
+        g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
+        g.fillRoundedRectangle(bounds, 4.0f);
+        g.setColour(box.findColour(juce::ComboBox::outlineColourId));
+        g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+
+        // Compact sleek arrow zone (18 px) so ComboBox labels have maximum readable room
+        const float arrowZoneX = static_cast<float>(width) - 18.0f;
+        const float cx = arrowZoneX + 9.0f;
+        const float cy = static_cast<float>(height) * 0.5f;
+        juce::Path p;
+        p.startNewSubPath(cx - 3.6f, cy - 1.8f);
+        p.lineTo(cx, cy + 2.4f);
+        p.lineTo(cx + 3.6f, cy - 1.8f);
+        g.setColour(box.findColour(juce::ComboBox::arrowColourId).withAlpha(box.isEnabled() ? 0.9f : 0.35f));
+        g.strokePath(p, juce::PathStrokeType(1.8f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+    }
+
+    void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override
+    {
+        label.setBounds(5, 1, std::max(8, box.getWidth() - 22), box.getHeight() - 2);
+        label.setFont(getComboBoxFont(box));
+        label.setMinimumHorizontalScale(0.75f);
+    }
+
     void drawButtonText(
         juce::Graphics& g,
         juce::TextButton& button,
@@ -120,15 +171,16 @@ public:
         const auto textCol = brightBg ? colours::textDark : colours::textPrimary;
 
         g.setColour(textCol.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.45f));
-        const int yIndent = juce::jmin(4, button.proportionOfHeight(0.25f));
+        const int yIndent = juce::jmin(3, button.proportionOfHeight(0.20f));
         g.drawFittedText(
             button.getButtonText(),
-            4,
+            3,
             yIndent,
-            button.getWidth() - 8,
+            button.getWidth() - 6,
             button.getHeight() - yIndent * 2,
             juce::Justification::centred,
-            1);
+            1,
+            0.80f);
     }
 
     void drawRotarySlider(

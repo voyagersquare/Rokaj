@@ -216,23 +216,23 @@ void PadGridComponent::paint(juce::Graphics& g)
 
         // Top-left pad ID
         g.setColour(isMultiSelected ? colours::accentBright : colours::textMuted);
-        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
         g.drawText(
             juce::String::charToString(static_cast<juce::juce_wchar>(bankLetter)) + juce::String(static_cast<int>(local + 1)),
-            rect.reduced(7.0f, 7.0f).removeFromTop(16.0f),
+            rect.reduced(7.0f, 6.0f).removeFromTop(18.0f),
             juce::Justification::topLeft);
 
         // Top-right shortcut or SWAP badge
         g.setColour(swapMode_ ? colours::accentAmber : colours::textMuted.withAlpha(0.8f));
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
         g.drawText(
             swapMode_ ? "SWAP" : kKeyShortcuts[local],
-            rect.reduced(7.0f, 7.0f).removeFromTop(16.0f),
+            rect.reduced(7.0f, 6.0f).removeFromTop(18.0f),
             juce::Justification::topRight);
 
         // Bottom sample / instrument name
-        const auto labelArea = rect.reduced(6.0f, 6.0f).removeFromBottom(18.0f);
-        g.setFont(juce::Font(juce::FontOptions(11.5f, hasContent ? juce::Font::bold : juce::Font::plain)));
+        const auto labelArea = rect.reduced(6.0f, 6.0f).removeFromBottom(20.0f);
+        g.setFont(juce::Font(juce::FontOptions(13.0f, hasContent ? juce::Font::bold : juce::Font::plain)));
         if (isRecording)
         {
             g.setColour(juce::Colours::white);
@@ -255,7 +255,7 @@ void PadGridComponent::paint(juce::Graphics& g)
         }
         else
         {
-            g.setColour(colours::textMuted.withAlpha(0.5f));
+            g.setColour(colours::textMuted.withAlpha(0.55f));
             g.drawText("Drop Sample/VSTi", labelArea, juce::Justification::centred);
         }
 
@@ -263,11 +263,11 @@ void PadGridComponent::paint(juce::Graphics& g)
         float badgeX = rect.getRight() - 6.0f;
         auto drawBadge = [&](const juce::String& text, juce::Colour col, float width) {
             badgeX -= width;
-            const juce::Rectangle<float> b(badgeX, rect.getBottom() - 36.0f, width, 14.0f);
+            const juce::Rectangle<float> b(badgeX, rect.getBottom() - 40.0f, width, 16.0f);
             g.setColour(colours::bgDark.withAlpha(0.85f));
             g.fillRoundedRectangle(b, 3.0f);
             g.setColour(col);
-            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
             g.drawText(text, b, juce::Justification::centred);
             badgeX -= 3.0f;
         };

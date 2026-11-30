@@ -34,11 +34,11 @@ constexpr std::array<ColorOpt, 10> kPadColors { {
 WaveformEditorComponent::WaveformEditorComponent(RokajAudioProcessor& processor)
     : processor_(processor)
 {
-    titleLabel_.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+    titleLabel_.setFont(juce::Font(juce::FontOptions(16.0f, juce::Font::bold)));
     titleLabel_.setColour(juce::Label::textColourId, colours::textPrimary);
     addAndMakeVisible(titleLabel_);
 
-    infoLabel_.setFont(juce::Font(juce::FontOptions(11.0f)));
+    infoLabel_.setFont(juce::Font(juce::FontOptions(12.5f)));
     infoLabel_.setColour(juce::Label::textColourId, colours::textMuted);
     infoLabel_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(infoLabel_);
@@ -188,7 +188,7 @@ void WaveformEditorComponent::setupKnob(
     const juce::String& suffix)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 17);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 66, 20);
     slider.setRange(minVal, maxVal, step);
     slider.setTextValueSuffix(suffix);
     slider.setColour(juce::Slider::rotarySliderFillColourId, colours::accent);
@@ -197,7 +197,7 @@ void WaveformEditorComponent::setupKnob(
 
     label.setText(title, juce::dontSendNotification);
     label.setJustificationType(juce::Justification::centred);
-    label.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    label.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
     label.setColour(juce::Label::textColourId, colours::textMuted);
     addAndMakeVisible(label);
 }
@@ -749,12 +749,12 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
             + juce::String(localNum)
             + " RACK  (1 INST + 7 FX)";
         g.setColour(colours::textMuted);
-        g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-        g.drawText(rackTitle, fxRackBounds_.getX() + 6, fxRackBounds_.getY() + 1, fxRackBounds_.getWidth() - 12, 14, juce::Justification::centredLeft);
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.drawText(rackTitle, fxRackBounds_.getX() + 6, fxRackBounds_.getY() + 2, fxRackBounds_.getWidth() - 12, 16, juce::Justification::centredLeft);
 
-        constexpr float kPillW = 30.0f;
-        constexpr float kLedD = 5.2f;
-        constexpr float kBadgeW = 32.0f;
+        constexpr float kPillW = 38.0f;
+        constexpr float kLedD = 6.0f;
+        constexpr float kBadgeW = 38.0f;
         const juce::Colour instAccent(0xffc084fc); // Soft violet for VSTi Instrument slot
 
         // --- SLOT 1 (Top): VST3 Instrument / Synth / Drum Machine ---
@@ -778,14 +778,14 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
                 : (occupied ? instAccent.withAlpha(bypassed ? 0.35f : 0.72f) : instAccent.withAlpha(0.28f)));
             g.drawRoundedRectangle(slotR.reduced(0.5f), 3.0f, dragHoverInstSlot_ ? 1.6f : 1.0f);
 
-            const juce::Rectangle<float> pill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(8.0f, slotR.getHeight() - 4.0f));
+            const juce::Rectangle<float> pill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(10.0f, slotR.getHeight() - 4.0f));
             g.setColour(juce::Colour(0xff140f20));
             g.fillRoundedRectangle(pill, 2.0f);
             g.setColour(occupied && !bypassed ? instAccent.brighter(0.2f) : instAccent.withAlpha(0.75f));
-            g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+            g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
             g.drawText("INST", pill, juce::Justification::centred);
 
-            const float ledX = pill.getRight() + 4.0f;
+            const float ledX = pill.getRight() + 5.0f;
             const float ledY = slotR.getCentreY() - kLedD * 0.5f;
             juce::Colour ledCol = juce::Colour(0xff343045);
             if (occupied)
@@ -796,20 +796,20 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
             float textRight = slotR.getRight() - 5.0f;
             if (occupied)
             {
-                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(8.0f, slotR.getHeight() - 4.0f));
+                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(10.0f, slotR.getHeight() - 4.0f));
                 g.setColour(instAccent.withAlpha(bypassed ? 0.12f : 0.24f));
                 g.fillRoundedRectangle(badgeR, 2.0f);
                 g.setColour(bypassed ? colours::textMuted : instAccent.brighter(0.15f));
-                g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+                g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
                 g.drawText("VSTi", badgeR, juce::Justification::centred);
                 textRight = badgeR.getX() - 4.0f;
             }
 
-            const float textX = ledX + kLedD + 5.0f;
-            g.setFont(juce::Font(juce::FontOptions(9.5f, occupied ? juce::Font::bold : juce::Font::plain)));
+            const float textX = ledX + kLedD + 6.0f;
+            g.setFont(juce::Font(juce::FontOptions(11.5f, occupied ? juce::Font::bold : juce::Font::plain)));
             g.setColour(occupied
                 ? (bypassed ? colours::textMuted : colours::textPrimary)
-                : instAccent.withAlpha(0.55f));
+                : instAccent.withAlpha(0.62f));
             const juce::String label = occupied
                 ? instInfo.name
                 : (dragHoverInstSlot_ ? "Drop VST3 Instrument" : "Empty VSTi (Synth / Drums)");
@@ -841,15 +841,15 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
             g.drawRoundedRectangle(slotR.reduced(0.5f), 3.0f, isHovered ? 1.6f : 0.9f);
 
             // Slot pill ("FX 1" .. "FX 7")
-            const juce::Rectangle<float> numPill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(8.0f, slotR.getHeight() - 4.0f));
+            const juce::Rectangle<float> numPill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(10.0f, slotR.getHeight() - 4.0f));
             g.setColour(colours::bezelInner);
             g.fillRoundedRectangle(numPill, 2.0f);
-            g.setColour(occupied ? colours::accentBright : colours::textMuted.withAlpha(0.65f));
-            g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+            g.setColour(occupied ? colours::accentBright : colours::textMuted.withAlpha(0.72f));
+            g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
             g.drawText("FX " + juce::String(static_cast<int>(i + 1)), numPill, juce::Justification::centred);
 
             // Power / Active LED dot
-            const float ledX = numPill.getRight() + 4.0f;
+            const float ledX = numPill.getRight() + 5.0f;
             const float ledY = slotR.getCentreY() - kLedD * 0.5f;
             juce::Colour ledCol = juce::Colour(0xff303844);
             if (occupied)
@@ -864,22 +864,22 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
                 const juce::String badge = (info.kind == rokaj::host::FxSlotKind::Vst3)
                     ? "VST3"
                     : (juce::String(static_cast<int>(info.builtInMix * 100.0f)) + "%");
-                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(8.0f, slotR.getHeight() - 4.0f));
+                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(10.0f, slotR.getHeight() - 4.0f));
                 const auto badgeCol = (info.kind == rokaj::host::FxSlotKind::Vst3) ? colours::accentBright : colours::accentCyan;
                 g.setColour(badgeCol.withAlpha(info.bypassed ? 0.12f : 0.22f));
                 g.fillRoundedRectangle(badgeR, 2.0f);
                 g.setColour(info.bypassed ? colours::textMuted : badgeCol);
-                g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+                g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
                 g.drawText(badge, badgeR, juce::Justification::centred);
                 textRight = badgeR.getX() - 4.0f;
             }
 
             // Slot name
-            const float textX = ledX + kLedD + 5.0f;
-            g.setFont(juce::Font(juce::FontOptions(9.5f, occupied ? juce::Font::bold : juce::Font::plain)));
+            const float textX = ledX + kLedD + 6.0f;
+            g.setFont(juce::Font(juce::FontOptions(11.5f, occupied ? juce::Font::bold : juce::Font::plain)));
             g.setColour(occupied
                 ? (info.bypassed ? colours::textMuted : colours::textPrimary)
-                : colours::textMuted.withAlpha(0.45f));
+                : colours::textMuted.withAlpha(0.52f));
             const juce::String label = occupied
                 ? info.name
                 : (isHovered ? "Drop to load FX" : "Empty FX Slot");
@@ -893,21 +893,21 @@ void WaveformEditorComponent::resized()
     auto area = getLocalBounds().reduced(10);
 
     // Header row
-    auto topRow = area.removeFromTop(24);
-    colorButton_.setBounds(topRow.removeFromLeft(22).reduced(1, 2));
+    auto topRow = area.removeFromTop(26);
+    colorButton_.setBounds(topRow.removeFromLeft(24).reduced(1, 2));
     topRow.removeFromLeft(6);
-    infoLabel_.setBounds(topRow.removeFromRight(142));
+    infoLabel_.setBounds(topRow.removeFromRight(170));
     titleLabel_.setBounds(topRow);
 
     area.removeFromTop(5);
 
     // Action & Zoom row
-    auto actionRow = area.removeFromTop(24);
-    zoomInButton_.setBounds(actionRow.removeFromRight(24));
+    auto actionRow = area.removeFromTop(28);
+    zoomInButton_.setBounds(actionRow.removeFromRight(28));
     actionRow.removeFromRight(3);
-    zoomFitButton_.setBounds(actionRow.removeFromRight(32));
+    zoomFitButton_.setBounds(actionRow.removeFromRight(38));
     actionRow.removeFromRight(3);
-    zoomOutButton_.setBounds(actionRow.removeFromRight(24));
+    zoomOutButton_.setBounds(actionRow.removeFromRight(28));
     actionRow.removeFromRight(8);
 
     const int btnW = (actionRow.getWidth() - 12) / 4;
@@ -922,43 +922,43 @@ void WaveformEditorComponent::resized()
     area.removeFromTop(6);
 
     // Waveform display
-    const int waveH = std::max(96, static_cast<int>(static_cast<float>(area.getHeight()) * 0.35f));
+    const int waveH = std::max(104, static_cast<int>(static_cast<float>(area.getHeight()) * 0.34f));
     waveformBounds_ = area.removeFromTop(waveH);
 
     area.removeFromTop(6);
 
     // Auto-Chop & Slice row
-    auto chopRow = area.removeFromTop(24);
-    autoChopButton_.setBounds(chopRow.removeFromLeft(78));
+    auto chopRow = area.removeFromTop(28);
+    autoChopButton_.setBounds(chopRow.removeFromLeft(94));
     chopRow.removeFromLeft(4);
-    sliceGridButton_.setBounds(chopRow.removeFromLeft(64));
+    sliceGridButton_.setBounds(chopRow.removeFromLeft(74));
     chopRow.removeFromLeft(4);
-    applySlicesButton_.setBounds(chopRow.removeFromRight(86));
+    applySlicesButton_.setBounds(chopRow.removeFromRight(98));
     chopRow.removeFromRight(6);
     chopSensSlider_.setBounds(chopRow);
 
     area.removeFromTop(6);
 
     // Mode toggles + Time-Stretch (Beats / Melodic) + Beats + Choke row
-    auto toggleRow = area.removeFromTop(26);
-    oneShotButton_.setBounds(toggleRow.removeFromLeft(54));
+    auto toggleRow = area.removeFromTop(28);
+    oneShotButton_.setBounds(toggleRow.removeFromLeft(64));
     toggleRow.removeFromLeft(3);
-    loopButton_.setBounds(toggleRow.removeFromLeft(44));
+    loopButton_.setBounds(toggleRow.removeFromLeft(52));
     toggleRow.removeFromLeft(3);
-    reverseButton_.setBounds(toggleRow.removeFromLeft(36));
+    reverseButton_.setBounds(toggleRow.removeFromLeft(44));
     toggleRow.removeFromLeft(4);
-    stretchButton_.setBounds(toggleRow.removeFromLeft(62));
+    stretchButton_.setBounds(toggleRow.removeFromLeft(74));
     toggleRow.removeFromLeft(3);
-    stretchModeCombo_.setBounds(toggleRow.removeFromLeft(78));
+    stretchModeCombo_.setBounds(toggleRow.removeFromLeft(88));
     toggleRow.removeFromLeft(3);
-    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(74));
+    stretchBeatsCombo_.setBounds(toggleRow.removeFromLeft(84));
     toggleRow.removeFromLeft(3);
     chokeCombo_.setBounds(toggleRow);
 
     area.removeFromTop(6);
 
-    // Bottom split: Left = 3 Knobs (VOLUME, PITCH, PAN), Right = 4 Per-Pad FX Insert Slots
-    const int knobsTotalW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.44f), 162, 234);
+    // Bottom split: Left = 3 Knobs (VOLUME, PITCH, PAN), Right = 8-Slot Pad Rack (1 INST + 7 FX)
+    const int knobsTotalW = std::clamp(static_cast<int>(static_cast<float>(area.getWidth()) * 0.42f), 186, 260);
     auto knobsArea = area.removeFromLeft(knobsTotalW);
     area.removeFromLeft(8);
     fxRackBounds_ = area;
@@ -966,7 +966,7 @@ void WaveformEditorComponent::resized()
     const int knobW = knobsArea.getWidth() / 3;
     auto placeKnob = [&](juce::Slider& s, juce::Label& l) {
         auto col = knobsArea.removeFromLeft(knobW).reduced(2, 0);
-        l.setBounds(col.removeFromTop(14));
+        l.setBounds(col.removeFromTop(16));
         s.setBounds(col);
     };
     placeKnob(gainSlider_, gainLabel_);
@@ -974,13 +974,13 @@ void WaveformEditorComponent::resized()
     placeKnob(panSlider_, panLabel_);
 
     // 8 stacked slots inside fxRackBounds_: Slot 1 = VST3 Instrument (INST), Slots 2..8 = 7 FX Insert Slots
-    auto slotsInner = fxRackBounds_.withTrimmedTop(15).reduced(5, 3);
+    auto slotsInner = fxRackBounds_.withTrimmedTop(18).reduced(5, 3);
     const int numFx = static_cast<int>(rokaj::dsp::kFxSlotsPerPad);
     const int totalSlots = 1 + numFx; // 8 slots total
     const int gap = 2;
     const int instDividerGap = 3;
     const int totalGaps = gap * (totalSlots - 1) + instDividerGap;
-    const int slotH = std::max(14, (slotsInner.getHeight() - totalGaps) / totalSlots);
+    const int slotH = std::max(16, (slotsInner.getHeight() - totalGaps) / totalSlots);
 
     instSlotBounds_ = slotsInner.removeFromTop(slotH);
     slotsInner.removeFromTop(gap + instDividerGap);

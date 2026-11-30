@@ -735,8 +735,8 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
             if (isBar || visBeats <= 12.0)
             {
                 const juce::String txt = juce::String((b / 4) + 1) + "." + juce::String((b % 4) + 1);
-                g.setFont(juce::Font(juce::FontOptions(isBar ? 10.5f : 9.0f, isBar ? juce::Font::bold : juce::Font::plain)));
-                g.drawText(txt, static_cast<int>(x) + 3, rulerBounds_.getY(), 30, rulerBounds_.getHeight(), juce::Justification::centredLeft);
+                g.setFont(juce::Font(juce::FontOptions(isBar ? 12.5f : 10.5f, isBar ? juce::Font::bold : juce::Font::plain)));
+                g.drawText(txt, static_cast<int>(x) + 4, rulerBounds_.getY(), 36, rulerBounds_.getHeight(), juce::Justification::centredLeft);
             }
         }
         g.restoreState();
@@ -777,22 +777,22 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
             if (black)
             {
                 g.setColour(juce::Colours::black.withAlpha(0.35f));
-                g.fillRect(keyRect.withTrimmedRight(16.0f));
+                g.fillRect(keyRect.withTrimmedRight(18.0f));
             }
 
             // FL Studio Scale Marker Dot right on the keyboard edge!
             if (scaleType_ > 0 && inScale)
             {
                 g.setColour(isRoot ? colours::accent : colours::accentCyan);
-                g.fillEllipse(keyRect.getRight() - 9.0f, keyRect.getCentreY() - 2.6f, 5.2f, 5.2f);
+                g.fillEllipse(keyRect.getRight() - 10.0f, keyRect.getCentreY() - 3.0f, 6.0f, 6.0f);
             }
 
             // Key label on C notes & Root notes
             if ((midi % 12) == 0 || (scaleType_ > 0 && isRoot) || isHovered)
             {
                 g.setColour(black && !(isRoot && scaleType_ > 0) ? colours::textPrimary : colours::textDark);
-                g.setFont(juce::Font(juce::FontOptions(9.0f, isRoot ? juce::Font::bold : juce::Font::plain)));
-                g.drawText(midiNoteName(midi), keyRect.reduced(3.0f, 0.0f).withTrimmedRight(9.0f), juce::Justification::centredLeft);
+                g.setFont(juce::Font(juce::FontOptions(11.0f, isRoot ? juce::Font::bold : juce::Font::plain)));
+                g.drawText(midiNoteName(midi), keyRect.reduced(4.0f, 0.0f).withTrimmedRight(11.0f), juce::Justification::centredLeft);
             }
 
             g.setColour(juce::Colour(0xff10141a));
@@ -931,10 +931,10 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
             g.setColour(isSel ? juce::Colours::white : juce::Colours::black.withAlpha(0.65f));
             g.drawRoundedRectangle(nr, 3.0f, isSel ? 1.5f : 0.9f);
 
-            if (nr.getWidth() >= 22.0f)
+            if (nr.getWidth() >= 24.0f)
             {
                 g.setColour(isSel ? colours::textDark : juce::Colour(0xff0b1118));
-                g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+                g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
                 g.drawText(midiNoteName(midi), nr.reduced(3.0f, 0.0f), juce::Justification::centredLeft, false);
             }
         }
@@ -980,7 +980,7 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff161d27));
         g.fillRect(velCaption);
         g.setColour(colours::textMuted);
-        g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
         g.drawText("VEL", velCaption, juce::Justification::centred);
         g.setColour(colours::border);
         g.drawRect(velCaption, 1);
@@ -1028,53 +1028,53 @@ void PianoRollViewComponent::resized()
     auto area = getLocalBounds().reduced(6);
 
     // Toolbar Row 1: P1..P8 | Bars | Pad Selector | Undo | Redo | Quant | Clear
-    auto row1 = area.removeFromTop(24);
+    auto row1 = area.removeFromTop(28);
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
     {
-        patternButtons_[p].setBounds(row1.removeFromLeft(28));
+        patternButtons_[p].setBounds(row1.removeFromLeft(34));
         row1.removeFromLeft(2);
     }
     row1.removeFromLeft(6);
-    lengthCombo_.setBounds(row1.removeFromLeft(68));
+    lengthCombo_.setBounds(row1.removeFromLeft(84));
     row1.removeFromLeft(6);
 
-    clearPadNotesBtn_.setBounds(row1.removeFromRight(46));
+    clearPadNotesBtn_.setBounds(row1.removeFromRight(56));
     row1.removeFromRight(3);
-    quantizeButton_.setBounds(row1.removeFromRight(48));
+    quantizeButton_.setBounds(row1.removeFromRight(60));
     row1.removeFromRight(3);
-    redoButton_.setBounds(row1.removeFromRight(42));
+    redoButton_.setBounds(row1.removeFromRight(54));
     row1.removeFromRight(3);
-    undoButton_.setBounds(row1.removeFromRight(42));
+    undoButton_.setBounds(row1.removeFromRight(54));
     row1.removeFromRight(6);
     targetPadCombo_.setBounds(row1);
 
-    area.removeFromTop(4);
+    area.removeFromTop(5);
 
     // Toolbar Row 2: Snap | Root | Scale | Snap Scale | Chord Stamp | Ghost | -/+
-    auto row2 = area.removeFromTop(24);
-    snapCombo_.setBounds(row2.removeFromLeft(88));
-    row2.removeFromLeft(4);
-    rootCombo_.setBounds(row2.removeFromLeft(46));
-    row2.removeFromLeft(3);
-    scaleCombo_.setBounds(row2.removeFromLeft(122));
-    row2.removeFromLeft(4);
-    snapScaleBtn_.setBounds(row2.removeFromLeft(78));
+    auto row2 = area.removeFromTop(28);
+    snapCombo_.setBounds(row2.removeFromLeft(112));
     row2.removeFromLeft(5);
+    rootCombo_.setBounds(row2.removeFromLeft(62));
+    row2.removeFromLeft(4);
+    scaleCombo_.setBounds(row2.removeFromLeft(164));
+    row2.removeFromLeft(5);
+    snapScaleBtn_.setBounds(row2.removeFromLeft(98));
+    row2.removeFromLeft(6);
 
-    zoomInBtn_.setBounds(row2.removeFromRight(24));
+    zoomInBtn_.setBounds(row2.removeFromRight(28));
     row2.removeFromRight(2);
-    zoomOutBtn_.setBounds(row2.removeFromRight(24));
-    row2.removeFromRight(4);
-    ghostNotesBtn_.setBounds(row2.removeFromRight(48));
-    row2.removeFromRight(4);
+    zoomOutBtn_.setBounds(row2.removeFromRight(28));
+    row2.removeFromRight(5);
+    ghostNotesBtn_.setBounds(row2.removeFromRight(62));
+    row2.removeFromRight(5);
     chordStampCombo_.setBounds(row2);
 
     area.removeFromTop(5);
 
     // Bottom horizontal scrollbar + Velocity lane
-    scrollBarBounds_ = area.removeFromBottom(14);
+    scrollBarBounds_ = area.removeFromBottom(16);
     area.removeFromBottom(3);
-    auto velRow = area.removeFromBottom(52);
+    auto velRow = area.removeFromBottom(58);
     area.removeFromBottom(3);
 
     // Top ruler row
