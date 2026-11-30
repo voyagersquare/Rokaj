@@ -1069,6 +1069,15 @@ void PadPluginHost::enqueuePadMidiNote(std::size_t padIndex, bool isNoteOn, int 
     });
 }
 
+void PadPluginHost::sendAllNotesOffToInstruments() noexcept
+{
+    for (auto& pad : pads_)
+    {
+        if (pad.hasActiveProcessing.load(std::memory_order_acquire))
+            (void) pad.midiQueue.push(PadMidiMsg { .isNoteOn = false, .noteNumber = -1, .velocity = 0.0f });
+    }
+}
+
 void PadPluginHost::startPreviewSample(rokaj::dsp::SampleBufferPtr sample)
 {
     const juce::SpinLock::ScopedLockType lock(previewLock_);
@@ -1147,33 +1156,17 @@ void PadPluginHost::processPadInsertsAndInstrument(
         PadMidiMsg msg {};
         while (pad.midiQueue.pop(msg))
         {
-            if (msg.isNoteOn)
+            if (msg.noteNumber < 0)
             {
-                if (pad.lastAutoOffNote >= 0)
-                    pluginScratchMidi_.addEvent(juce::MidiMessage::noteOff(1, pad.lastAutoOffNote), 0);
+                pluginScratchMidi_.addEvent(juce::MidiMessage::allNotesOff(1), 0);
+            }
+            else if (msg.isNoteOn)
+            {
                 pluginScratchMidi_.addEvent(juce::MidiMessage::noteOn(1, msg.noteNumber, msg.velocity), 0);
-                pad.lastAutoOffNote = msg.noteNumber;
-                pad.activeAutoOffCountdown = static_cast<int>(sampleRate_ * 0.35);
             }
             else
             {
                 pluginScratchMidi_.addEvent(juce::MidiMessage::noteOff(1, msg.noteNumber), 0);
-                if (pad.lastAutoOffNote == msg.noteNumber)
-                {
-                    pad.lastAutoOffNote = -1;
-                    pad.activeAutoOffCountdown = 0;
-                }
-            }
-        }
-
-        if (pad.activeAutoOffCountdown > 0)
-        {
-            pad.activeAutoOffCountdown -= n;
-            if (pad.activeAutoOffCountdown <= 0 && pad.lastAutoOffNote >= 0)
-            {
-                pluginScratchMidi_.addEvent(juce::MidiMessage::noteOff(1, pad.lastAutoOffNote), std::max(0, n - 1));
-                pad.lastAutoOffNote = -1;
-                pad.activeAutoOffCountdown = 0;
             }
         }
 

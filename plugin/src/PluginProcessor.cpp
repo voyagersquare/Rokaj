@@ -95,10 +95,11 @@ void RokajAudioProcessor::seqTriggerTrampoline(
     void* userData,
     std::size_t padIndex,
     float velocity,
-    int semitoneOffset) noexcept
+    int semitoneOffset,
+    bool isNoteOn) noexcept
 {
     if (auto* self = static_cast<RokajAudioProcessor*>(userData))
-        self->pluginHost_.enqueuePadMidiNote(padIndex, true, 60 + semitoneOffset, velocity);
+        self->pluginHost_.enqueuePadMidiNote(padIndex, isNoteOn, 60 + semitoneOffset, velocity);
 }
 
 void RokajAudioProcessor::releaseResources()
@@ -464,6 +465,7 @@ void RokajAudioProcessor::stopAllVoices()
         .type = rokaj::dsp::EngineCommand::Type::StopAll
     });
     pluginHost_.stopPreviewSample();
+    pluginHost_.sendAllNotesOffToInstruments();
 }
 
 bool RokajAudioProcessor::previewAudioFile(const juce::File& file)
@@ -511,6 +513,25 @@ void RokajAudioProcessor::clearPad(std::size_t padIndex)
 
     uiPadSamples_[padIndex].reset();
     syncSampleToEngine(padIndex);
+}
+
+void RokajAudioProcessor::clearPadsCompletely(const std::vector<std::size_t>& padIndices)
+{
+    for (const std::size_t padIndex : padIndices)
+    {
+        if (padIndex >= rokaj::dsp::kTotalPads)
+            continue;
+
+        uiPadSamples_[padIndex].reset();
+        uiPadSettings_[padIndex] = rokaj::dsp::PadSettings {};
+        uiPadSettings_[padIndex].colourArgb = rokaj::dsp::kDefaultPadPalette[padIndex % rokaj::dsp::kDefaultPadPalette.size()];
+        updatePadSettings(padIndex, uiPadSettings_[padIndex]);
+        syncSampleToEngine(padIndex);
+
+        pluginHost_.clearPadInstrument(padIndex);
+        for (std::size_t s = 0; s < rokaj::dsp::kFxSlotsPerPad; ++s)
+            pluginHost_.clearFxSlot(padIndex, s);
+    }
 }
 
 void RokajAudioProcessor::normalizePad(std::size_t padIndex)
@@ -1070,6 +1091,40 @@ void RokajAudioProcessor::deletePatternSteps(
             return false;
         }),
         events.end());
+
+    syncPatternToEngine(patternIndex);
+}
+
+void RokajAudioProcessor::replacePatternEventsForPad(
+    std::size_t patternIndex,
+    std::size_t padIndex,
+    const std::vector<rokaj::dsp::SeqEvent>& padEvents,
+    bool recordUndo)
+{
+    if (patternIndex >= rokaj::dsp::kNumPatterns || padIndex >= rokaj::dsp::kTotalPads)
+        return;
+
+    if (recordUndo)
+        pushSequencerUndoState();
+
+    auto& pat = uiPatterns_[patternIndex];
+    const double loopLen = pat.lengthBeats();
+    pat.events.erase(
+        std::remove_if(pat.events.begin(), pat.events.end(), [padIndex](const rokaj::dsp::SeqEvent& ev) {
+            return ev.padIndex == padIndex;
+        }),
+        pat.events.end());
+
+    for (auto ev : padEvents)
+    {
+        ev.padIndex = padIndex;
+        ev.beatPosition = std::clamp(ev.beatPosition, 0.0, std::max(0.0, loopLen - 0.01));
+        ev.velocity = std::clamp(ev.velocity, 0.05f, 1.0f);
+        ev.semitoneOffset = std::clamp(ev.semitoneOffset, -36, 48);
+        if (ev.durationBeats > 0.0)
+            ev.durationBeats = std::clamp(ev.durationBeats, 0.0625, loopLen);
+        pat.events.push_back(ev);
+    }
 
     syncPatternToEngine(patternIndex);
 }

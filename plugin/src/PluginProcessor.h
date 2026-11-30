@@ -51,6 +51,7 @@ public:
     bool loadAudioFileToPad(std::size_t padIndex, const juce::File& file);
     void setPadSampleBuffer(std::size_t padIndex, rokaj::dsp::SampleBufferPtr sample);
     void clearPad(std::size_t padIndex);
+    void clearPadsCompletely(const std::vector<std::size_t>& padIndices);
     void normalizePad(std::size_t padIndex);
     void cropPadToTrim(std::size_t padIndex);
     void duplicatePad(std::size_t srcPad, std::size_t dstPad);
@@ -92,6 +93,7 @@ public:
     void togglePatternStep(std::size_t patternIndex, double beatPos, std::size_t padIndex);
     void setPatternStepVelocity(std::size_t patternIndex, double beatPos, std::size_t padIndex, float velocity, bool recordUndo = false);
     void deletePatternSteps(std::size_t patternIndex, const std::vector<std::pair<std::size_t, double>>& stepsToDelete);
+    void replacePatternEventsForPad(std::size_t patternIndex, std::size_t padIndex, const std::vector<rokaj::dsp::SeqEvent>& padEvents, bool recordUndo = true);
     void clearPattern(std::size_t patternIndex);
     void copyPattern(std::size_t srcIndex, std::size_t dstIndex);
     void bounceActivePatternToPad(std::size_t targetPad);
@@ -159,7 +161,7 @@ private:
     };
 
     static void padInsertTrampoline(void* userData, std::size_t padIndex, float* left, float* right, std::size_t numSamples) noexcept;
-    static void seqTriggerTrampoline(void* userData, std::size_t padIndex, float velocity, int semitoneOffset) noexcept;
+    static void seqTriggerTrampoline(void* userData, std::size_t padIndex, float velocity, int semitoneOffset, bool isNoteOn) noexcept;
 
     void flushPendingSwapsOnAudioThread() noexcept;
     void syncPatternToEngine(std::size_t patternIndex);

@@ -17,6 +17,7 @@ struct SeqEvent
     std::size_t padIndex = 0;
     float velocity = 1.0f;
     int semitoneOffset = 0;
+    double durationBeats = 0.0; // 0.0 = step one-shot; > 0.0 = Piano Roll gated note length in beats
 };
 
 struct Pattern
@@ -36,6 +37,8 @@ struct SequencerTrigger
     std::size_t padIndex = 0;
     float velocity = 1.0f;
     int semitoneOffset = 0;
+    bool isNoteOff = false;
+    bool useGate = false;
 };
 
 class PatternSequencer
@@ -187,66 +190,65 @@ void PatternSequencer::process(std::size_t numSamples, float* outL, float* outR,
         nextPattern = std::min(songChain_[nextStep], kNumPatterns - 1);
     }
 
-    // Events in current pattern before wrap (or entire block if no wrap)
-    for (const auto& ev : pat.events)
-    {
-        double evBeat = applySwing(ev.beatPosition);
-        if (evBeat >= loopLen)
-            evBeat -= loopLen;
-
-        bool hit = false;
-        double deltaBeats = 0.0;
-        if (!wrapped)
-        {
-            if (evBeat >= blockStartBeat && evBeat < blockEndBeat)
-            {
-                hit = true;
-                deltaBeats = evBeat - blockStartBeat;
-            }
-        }
-        else if (evBeat >= blockStartBeat && evBeat < loopLen)
-        {
-            hit = true;
-            deltaBeats = evBeat - blockStartBeat;
-        }
-
-        if (hit)
-        {
-            const auto offset = startSample + static_cast<std::size_t>(
-                std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(remaining - 1)));
-            onTrigger(SequencerTrigger {
-                .sampleOffset = offset,
-                .padIndex = ev.padIndex,
-                .velocity = ev.velocity,
-                .semitoneOffset = ev.semitoneOffset
-            });
-        }
-    }
-
-    // Events after loop wrap (either same pattern or next pattern in Song Mode)
-    if (wrapped)
-    {
-        const auto& nextPat = patterns_[nextPattern];
-        const double nextLen = nextPat.lengthBeats();
-        for (const auto& ev : nextPat.events)
+    auto emitPatternEvents = [&](const Pattern& targetPat, double patLen, double winStart, double winEnd, double baseOffsetBeats) {
+        for (const auto& ev : targetPat.events)
         {
             double evBeat = applySwing(ev.beatPosition);
-            if (evBeat >= nextLen)
-                evBeat -= nextLen;
+            if (evBeat >= patLen)
+                evBeat -= patLen;
 
-            if (evBeat >= 0.0 && evBeat < wrappedEndBeat)
+            // Note-On
+            if (evBeat >= winStart && evBeat < winEnd)
             {
-                const double deltaBeats = (loopLen - blockStartBeat) + evBeat;
+                const double deltaBeats = baseOffsetBeats + (evBeat - winStart);
                 const auto offset = startSample + static_cast<std::size_t>(
                     std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(remaining - 1)));
                 onTrigger(SequencerTrigger {
                     .sampleOffset = offset,
                     .padIndex = ev.padIndex,
                     .velocity = ev.velocity,
-                    .semitoneOffset = ev.semitoneOffset
+                    .semitoneOffset = ev.semitoneOffset,
+                    .isNoteOff = false,
+                    .useGate = (ev.durationBeats > 1e-4)
                 });
             }
+
+            // Timed Note-Off for Piano Roll notes (durationBeats > 0)
+            if (ev.durationBeats > 1e-4)
+            {
+                const double dur = std::min(ev.durationBeats, std::max(0.01, patLen - 0.01));
+                double offBeat = evBeat + dur;
+                while (offBeat >= patLen)
+                    offBeat -= patLen;
+
+                if (offBeat >= winStart && offBeat < winEnd)
+                {
+                    const double deltaBeats = baseOffsetBeats + (offBeat - winStart);
+                    const auto offset = startSample + static_cast<std::size_t>(
+                        std::clamp(deltaBeats / beatsPerSample, 0.0, static_cast<double>(remaining - 1)));
+                    onTrigger(SequencerTrigger {
+                        .sampleOffset = offset,
+                        .padIndex = ev.padIndex,
+                        .velocity = 0.0f,
+                        .semitoneOffset = ev.semitoneOffset,
+                        .isNoteOff = true,
+                        .useGate = true
+                    });
+                }
+            }
         }
+    };
+
+    // Events in current pattern before wrap (or entire block if no wrap)
+    if (!wrapped)
+    {
+        emitPatternEvents(pat, loopLen, blockStartBeat, blockEndBeat, 0.0);
+    }
+    else
+    {
+        emitPatternEvents(pat, loopLen, blockStartBeat, loopLen, 0.0);
+        const auto& nextPat = patterns_[nextPattern];
+        emitPatternEvents(nextPat, nextPat.lengthBeats(), 0.0, wrappedEndBeat, loopLen - blockStartBeat);
     }
 
     // Metronome rendering

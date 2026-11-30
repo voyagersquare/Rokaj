@@ -228,7 +228,9 @@ void RokajEngine::process(
     else
     {
         std::sort(blockTriggers_.begin(), blockTriggers_.end(), [](const SequencerTrigger& a, const SequencerTrigger& b) {
-            return a.sampleOffset < b.sampleOffset;
+            if (a.sampleOffset != b.sampleOffset)
+                return a.sampleOffset < b.sampleOffset;
+            return a.isNoteOff && !b.isNoteOff; // Process Note-Off before Note-On on the same sample!
         });
 
         std::size_t cursor = 0;
@@ -240,9 +242,18 @@ void RokajEngine::process(
                 sampler_.renderBlockWithMixer(mixerBus_, outputL + cursor, outputR + cursor, offset - cursor, insertCallback, insertUserData, forceActivePads);
                 cursor = offset;
             }
-            sampler_.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
-            if (seqTriggerCallback != nullptr)
-                seqTriggerCallback(insertUserData, trig.padIndex, trig.velocity, trig.semitoneOffset);
+            if (trig.isNoteOff)
+            {
+                sampler_.releasePad(trig.padIndex, trig.semitoneOffset);
+                if (seqTriggerCallback != nullptr)
+                    seqTriggerCallback(insertUserData, trig.padIndex, 0.0f, trig.semitoneOffset, false);
+            }
+            else
+            {
+                sampler_.triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, trig.useGate);
+                if (seqTriggerCallback != nullptr)
+                    seqTriggerCallback(insertUserData, trig.padIndex, trig.velocity, trig.semitoneOffset, true);
+            }
         }
 
         if (cursor < numSamples)
@@ -372,7 +383,9 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
         else
         {
             std::sort(triggers.begin(), triggers.end(), [](const SequencerTrigger& a, const SequencerTrigger& b) {
-                return a.sampleOffset < b.sampleOffset;
+                if (a.sampleOffset != b.sampleOffset)
+                    return a.sampleOffset < b.sampleOffset;
+                return a.isNoteOff && !b.isNoteOff;
             });
 
             std::size_t cursor = 0;
@@ -384,7 +397,10 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
                     offlineSampler->renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, off - cursor);
                     cursor = off;
                 }
-                offlineSampler->triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, false);
+                if (trig.isNoteOff)
+                    offlineSampler->releasePad(trig.padIndex, trig.semitoneOffset);
+                else
+                    offlineSampler->triggerPad(trig.padIndex, trig.velocity, trig.semitoneOffset, trig.useGate);
             }
             if (cursor < count)
                 offlineSampler->renderBlockWithMixer(offlineMixer, outL + cursor, outR + cursor, count - cursor);

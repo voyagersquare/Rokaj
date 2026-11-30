@@ -710,3 +710,39 @@ TEST_CASE("PadInsertFx built-in per-pad effects process cleanly and respect bypa
     for (std::size_t i = 0; i < l.size(); ++i)
         REQUIRE(l[i] == Approx(sine->left[i]).margin(1e-6f));
 }
+
+TEST_CASE("PatternSequencer emits gated Note-On and timed Note-Off for Piano Roll durations", "[dsp][pianoroll]")
+{
+    PatternSequencer seq;
+    seq.prepare(48000.0);
+    seq.setBpm(120.0); // 1 beat = 0.5s = 24000 samples
+
+    Pattern pat {};
+    pat.lengthBars = 1; // 4 beats
+    // Piano Roll chord at beat 0.0 lasting 1.0 beat (24000 samples)
+    pat.events.push_back(SeqEvent { .beatPosition = 0.0, .padIndex = 0, .velocity = 0.9f, .semitoneOffset = 0, .durationBeats = 1.0 });
+    pat.events.push_back(SeqEvent { .beatPosition = 0.0, .padIndex = 0, .velocity = 0.9f, .semitoneOffset = 4, .durationBeats = 1.0 });
+    pat.events.push_back(SeqEvent { .beatPosition = 0.0, .padIndex = 0, .velocity = 0.9f, .semitoneOffset = 7, .durationBeats = 1.0 });
+    seq.setPattern(0, pat);
+    seq.setActivePatternIndex(0);
+    seq.setPlaying(true);
+
+    int noteOnCount = 0;
+    int noteOffCount = 0;
+    for (int block = 0; block < 100; ++block) // 100 * 512 = 51200 samples (> 2 beats)
+    {
+        seq.process(512, nullptr, nullptr, [&](const SequencerTrigger& trig) {
+            if (trig.isNoteOff)
+                ++noteOffCount;
+            else
+            {
+                REQUIRE(trig.useGate);
+                ++noteOnCount;
+            }
+        });
+    }
+
+    REQUIRE(noteOnCount == 3);
+    REQUIRE(noteOffCount == 3);
+}
+

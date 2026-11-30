@@ -5,6 +5,7 @@
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
+#include <set>
 
 namespace rokaj::ui
 {
@@ -54,6 +55,8 @@ private:
     int heldPadIndex_ = -1;
     int swapSourcePad_ = -1;
     int swapTargetLocalPad_ = -1;
+    std::size_t anchorPad_ = 0;
+    std::set<std::size_t> multiSelectedPads_;
     std::unique_ptr<juce::FileChooser> fileChooser_;
 };
 

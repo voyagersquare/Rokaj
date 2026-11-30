@@ -176,9 +176,21 @@ void PadGridComponent::paint(juce::Graphics& g)
         }
 
         // Border highlight
+        const bool isMultiSelected = (multiSelectedPads_.size() > 1 && multiSelectedPads_.count(padIdx) > 0);
+        if (isMultiSelected)
+        {
+            g.setColour(colours::accentCyan.withAlpha(0.16f));
+            g.fillRoundedRectangle(rect, 9.0f);
+        }
+
         juce::Colour borderCol = colours::border;
         float borderWidth = 1.2f;
-        if (isSelected)
+        if (isMultiSelected)
+        {
+            borderCol = colours::accentBright;
+            borderWidth = 2.4f;
+        }
+        else if (isSelected)
         {
             borderCol = juce::Colours::white;
             borderWidth = 2.2f;
@@ -203,7 +215,7 @@ void PadGridComponent::paint(juce::Graphics& g)
         g.drawRoundedRectangle(rect, 9.0f, borderWidth);
 
         // Top-left pad ID
-        g.setColour(colours::textMuted);
+        g.setColour(isMultiSelected ? colours::accentBright : colours::textMuted);
         g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
         g.drawText(
             juce::String::charToString(static_cast<juce::juce_wchar>(bankLetter)) + juce::String(static_cast<int>(local + 1)),
@@ -282,16 +294,44 @@ void PadGridComponent::mouseDown(const juce::MouseEvent& event)
         return;
 
     const std::size_t padIdx = processor_.getActiveBank() * rokaj::dsp::kPadsPerBank + static_cast<std::size_t>(local);
-    processor_.setSelectedPad(padIdx);
-    if (onPadSelected)
-        onPadSelected(padIdx);
 
     if (event.mods.isPopupMenu())
     {
+        if (multiSelectedPads_.size() <= 1)
+        {
+            processor_.setSelectedPad(padIdx);
+            if (onPadSelected)
+                onPadSelected(padIdx);
+        }
         showPadContextMenu(padIdx);
         repaint();
         return;
     }
+
+    // Ctrl + Left-Click: select inclusive range from anchor pad (e.g. Pad 1 -> Ctrl+Click Pad 16 selects all 16 pads!)
+    if (event.mods.isCommandDown())
+    {
+        const std::size_t lo = std::min(anchorPad_, padIdx);
+        const std::size_t hi = std::max(anchorPad_, padIdx);
+        multiSelectedPads_.clear();
+        for (std::size_t i = lo; i <= hi; ++i)
+            multiSelectedPads_.insert(i);
+
+        processor_.setSelectedPad(padIdx);
+        if (onPadSelected)
+            onPadSelected(padIdx);
+        repaint();
+        return;
+    }
+
+    // Normal click: reset multi-selection to single pad and set anchor
+    multiSelectedPads_.clear();
+    multiSelectedPads_.insert(padIdx);
+    anchorPad_ = padIdx;
+
+    processor_.setSelectedPad(padIdx);
+    if (onPadSelected)
+        onPadSelected(padIdx);
 
     if (swapMode_ || event.mods.isShiftDown())
     {
@@ -529,8 +569,18 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
         colorMenu.addItem(100 + static_cast<int>(i), kColorPresets[i].name);
 
     const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(padIndex);
+    const std::size_t bank = processor_.getActiveBank();
+    const char bankLetter = static_cast<char>('A' + bank);
+    const juce::String bankName = juce::String::charToString(static_cast<juce::juce_wchar>(bankLetter));
 
     juce::PopupMenu menu;
+    if (multiSelectedPads_.size() > 1)
+    {
+        menu.addItem(20, "Clear All Selected Pads (" + juce::String(static_cast<int>(multiSelectedPads_.size())) + " pads)");
+        menu.addItem(21, "Clear Selection");
+        menu.addSeparator();
+    }
+
     menu.addItem(1, "Load Audio File (WAV/MP3/FLAC)...");
     if (instInfo.loaded)
     {
@@ -546,8 +596,11 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
     menu.addItem(4, "Normalize Sample");
     menu.addItem(5, "Duplicate to Next Empty Pad");
     menu.addItem(6, "Clear Pad Sample");
+    menu.addSeparator();
+    menu.addItem(22, "Select All Pads (" + bankName + "1-" + bankName + "16)");
+    menu.addItem(23, "Clear All Pads (Bank " + bankName + ")");
 
-    menu.showMenuAsync(juce::PopupMenu::Options {}, [this, padIndex](int result) {
+    menu.showMenuAsync(juce::PopupMenu::Options {}, [this, padIndex, bank](int result) {
         if (result >= 100 && result < 100 + static_cast<int>(kColorPresets.size()))
         {
             auto s = processor_.getPadSettingsCopy(padIndex);
@@ -606,6 +659,44 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
                     onSamplesChanged();
                 repaint();
                 break;
+            case 20:
+            {
+                std::vector<std::size_t> toClear(multiSelectedPads_.begin(), multiSelectedPads_.end());
+                processor_.clearPadsCompletely(toClear);
+                multiSelectedPads_.clear();
+                if (onSamplesChanged)
+                    onSamplesChanged();
+                repaint();
+                break;
+            }
+            case 21:
+                multiSelectedPads_.clear();
+                repaint();
+                break;
+            case 22:
+            {
+                multiSelectedPads_.clear();
+                const std::size_t start = bank * rokaj::dsp::kPadsPerBank;
+                for (std::size_t i = 0; i < rokaj::dsp::kPadsPerBank; ++i)
+                    multiSelectedPads_.insert(start + i);
+                anchorPad_ = start;
+                repaint();
+                break;
+            }
+            case 23:
+            {
+                std::vector<std::size_t> allInBank;
+                allInBank.reserve(rokaj::dsp::kPadsPerBank);
+                const std::size_t start = bank * rokaj::dsp::kPadsPerBank;
+                for (std::size_t i = 0; i < rokaj::dsp::kPadsPerBank; ++i)
+                    allInBank.push_back(start + i);
+                processor_.clearPadsCompletely(allInBank);
+                multiSelectedPads_.clear();
+                if (onSamplesChanged)
+                    onSamplesChanged();
+                repaint();
+                break;
+            }
             default:
                 break;
         }

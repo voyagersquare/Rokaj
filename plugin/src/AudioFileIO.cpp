@@ -225,6 +225,7 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
             evObj->setProperty("padIndex", static_cast<int>(ev.padIndex));
             evObj->setProperty("velocity", static_cast<double>(ev.velocity));
             evObj->setProperty("semitoneOffset", ev.semitoneOffset);
+            evObj->setProperty("durationBeats", ev.durationBeats);
             eventsArray.add(juce::var(evObj.release()));
         }
         patObj->setProperty("events", eventsArray);
@@ -410,6 +411,8 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
                     ev.padIndex = static_cast<std::size_t>(std::clamp(static_cast<int>(evObj->getProperty("padIndex")), 0, static_cast<int>(rokaj::dsp::kTotalPads - 1)));
                     ev.velocity = static_cast<float>(static_cast<double>(evObj->getProperty("velocity")));
                     ev.semitoneOffset = static_cast<int>(evObj->getProperty("semitoneOffset"));
+                    if (evObj->hasProperty("durationBeats"))
+                        ev.durationBeats = std::max(0.0, static_cast<double>(evObj->getProperty("durationBeats")));
                     pat.events.push_back(ev);
                 }
             }

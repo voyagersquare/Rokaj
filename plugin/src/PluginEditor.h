@@ -6,6 +6,7 @@
 #include "ui/MixerViewComponent.h"
 #include "ui/PadGridComponent.h"
 #include "ui/PerformViewComponent.h"
+#include "ui/PianoRollViewComponent.h"
 #include "ui/RokajLookAndFeel.h"
 #include "ui/SequencerViewComponent.h"
 #include "ui/WaveformEditorComponent.h"
@@ -33,6 +34,7 @@ private:
     {
         Sample,
         Sequence,
+        PianoRoll,
         Mixer,
         Perform
     };
@@ -55,9 +57,10 @@ private:
     TabMode activeTab_ = TabMode::Sample;
     bool suppressMacroCallbacks_ = false;
 
-    // Top Right Tab Dock (4 Structure-style beveled tabs)
+    // Top Right Tab Dock (5 Structure-style beveled tabs)
     juce::TextButton sampleTabBtn_ { "SAMPLE" };
     juce::TextButton sequenceTabBtn_ { "SEQUENCE" };
+    juce::TextButton pianoRollTabBtn_ { "PIANO ROLL" };
     juce::TextButton mixerTabBtn_ { "MIXER" };
     juce::TextButton performTabBtn_ { "PERFORM" };
 
@@ -126,6 +129,7 @@ private:
     rokaj::ui::WaveformEditorComponent waveformEditor_;
     rokaj::ui::ChromaticKeyboardComponent chromaticKeyboard_;
     rokaj::ui::SequencerViewComponent sequencerView_;
+    rokaj::ui::PianoRollViewComponent pianoRollView_;
     rokaj::ui::MixerViewComponent mixerView_;
     rokaj::ui::PerformViewComponent performView_;
 

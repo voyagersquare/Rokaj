@@ -66,20 +66,22 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     , waveformEditor_(processor)
     , chromaticKeyboard_(processor)
     , sequencerView_(processor)
+    , pianoRollView_(processor)
     , mixerView_(processor)
     , performView_(processor)
 {
     setLookAndFeel(&lookAndFeel_);
     setWantsKeyboardFocus(true);
 
-    // 4 Main Structure-style top tabs
-    for (auto* btn : { &sampleTabBtn_, &sequenceTabBtn_, &mixerTabBtn_, &performTabBtn_ })
+    // 5 Main Structure-style top tabs (SAMPLE | SEQUENCE | PIANO ROLL | MIXER | PERFORM)
+    for (auto* btn : { &sampleTabBtn_, &sequenceTabBtn_, &pianoRollTabBtn_, &mixerTabBtn_, &performTabBtn_ })
     {
         btn->setClickingTogglesState(false);
         addAndMakeVisible(*btn);
     }
     sampleTabBtn_.onClick = [this] { setActiveTab(TabMode::Sample); };
     sequenceTabBtn_.onClick = [this] { setActiveTab(TabMode::Sequence); };
+    pianoRollTabBtn_.onClick = [this] { setActiveTab(TabMode::PianoRoll); };
     mixerTabBtn_.onClick = [this] { setActiveTab(TabMode::Mixer); };
     performTabBtn_.onClick = [this] { setActiveTab(TabMode::Perform); };
 
@@ -335,11 +337,13 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     // Subviews & wiring
     padGrid_.onPadSelected = [this](std::size_t) {
         waveformEditor_.syncFromSelectedPad();
+        pianoRollView_.syncFromProcessor();
         syncRackAndMacros();
     };
     padGrid_.onSamplesChanged = [this] {
         waveformEditor_.syncFromSelectedPad();
         sequencerView_.syncFromProcessor();
+        pianoRollView_.syncFromProcessor();
         mixerView_.syncFromProcessor();
         syncRackAndMacros();
     };
@@ -351,6 +355,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     waveformEditor_.onPadModified = [this] {
         padGrid_.repaint();
         sequencerView_.repaint();
+        pianoRollView_.repaint();
         mixerView_.syncFromProcessor();
         syncRackAndMacros();
     };
@@ -358,6 +363,14 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     sequencerView_.onPatternModified = [this] {
         padGrid_.repaint();
         waveformEditor_.syncFromSelectedPad();
+        pianoRollView_.syncFromProcessor();
+        syncRackAndMacros();
+    };
+
+    pianoRollView_.onPatternModified = [this] {
+        padGrid_.repaint();
+        waveformEditor_.syncFromSelectedPad();
+        sequencerView_.syncFromProcessor();
         syncRackAndMacros();
     };
 
@@ -378,6 +391,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     addAndMakeVisible(waveformEditor_);
     addAndMakeVisible(chromaticKeyboard_); // Always visible along bottom like Structure 2!
     addChildComponent(sequencerView_);
+    addChildComponent(pianoRollView_);
     addChildComponent(mixerView_);
     addChildComponent(performView_);
 
@@ -462,17 +476,20 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
 
     styleTab(sampleTabBtn_, mode == TabMode::Sample);
     styleTab(sequenceTabBtn_, mode == TabMode::Sequence);
+    styleTab(pianoRollTabBtn_, mode == TabMode::PianoRoll);
     styleTab(mixerTabBtn_, mode == TabMode::Mixer);
     styleTab(performTabBtn_, mode == TabMode::Perform);
 
     const bool isSample = (mode == TabMode::Sample);
     const bool isSeq = (mode == TabMode::Sequence);
+    const bool isPianoRoll = (mode == TabMode::PianoRoll);
     const bool isMix = (mode == TabMode::Mixer);
     const bool isPerf = (mode == TabMode::Perform);
 
     padGrid_.setVisible(isSample);
     waveformEditor_.setVisible(isSample);
     sequencerView_.setVisible(isSeq);
+    pianoRollView_.setVisible(isPianoRoll);
     mixerView_.setVisible(isMix);
     performView_.setVisible(isPerf);
 
@@ -480,6 +497,8 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
         waveformEditor_.syncFromSelectedPad();
     else if (isSeq)
         sequencerView_.syncFromProcessor();
+    else if (isPianoRoll)
+        pianoRollView_.syncFromProcessor();
     else if (isMix)
         mixerView_.syncFromProcessor();
     else if (isPerf)
@@ -505,6 +524,7 @@ void RokajAudioProcessorEditor::selectBank(std::size_t bank)
     mixerView_.syncFromProcessor();
     padGrid_.repaint();
     sequencerView_.clearSelection();
+    pianoRollView_.syncFromProcessor();
     syncRackAndMacros();
 }
 
@@ -535,6 +555,7 @@ void RokajAudioProcessorEditor::refreshAllViews()
     selectBank(processor_.getActiveBank());
     waveformEditor_.syncFromSelectedPad();
     sequencerView_.syncFromProcessor();
+    pianoRollView_.syncFromProcessor();
     mixerView_.syncFromProcessor();
     performView_.syncFromProcessor();
     syncRackAndMacros();
@@ -551,6 +572,8 @@ void RokajAudioProcessorEditor::timerCallback()
         lastSyncedPad_ = processor_.getSelectedPad();
         syncRackAndMacros();
         waveformEditor_.syncFromSelectedPad();
+        if (activeTab_ == TabMode::PianoRoll)
+            pianoRollView_.syncFromProcessor();
     }
 
     const bool playing = processor_.getEngine().isSequencerPlaying();
@@ -587,6 +610,10 @@ void RokajAudioProcessorEditor::timerCallback()
     else if (activeTab_ == TabMode::Sequence)
     {
         sequencerView_.repaint();
+    }
+    else if (activeTab_ == TabMode::PianoRoll)
+    {
+        pianoRollView_.repaint();
     }
     else if (activeTab_ == TabMode::Mixer)
     {
@@ -962,15 +989,17 @@ void RokajAudioProcessorEditor::resized()
     // --- RIGHT MAIN CHASSIS LAYOUT ---
     rightTopBarBounds_ = rightCol.removeFromTop(40);
     {
-        const int tabW = 92;
-        const int totalTabsW = tabW * 4 + 9;
-        const int dockX = rightTopBarBounds_.getX() + std::max(8, (rightTopBarBounds_.getWidth() - totalTabsW) / 2 - 42);
+        const int tabW = 88;
+        const int totalTabsW = tabW * 5 + 12;
+        const int dockX = rightTopBarBounds_.getX() + std::max(8, (rightTopBarBounds_.getWidth() - totalTabsW) / 2 - 44);
         tabDockBounds_ = juce::Rectangle<int>(dockX, rightTopBarBounds_.getY() + 5, totalTabsW, 28);
 
         auto tr = tabDockBounds_;
         sampleTabBtn_.setBounds(tr.removeFromLeft(tabW));
         tr.removeFromLeft(3);
         sequenceTabBtn_.setBounds(tr.removeFromLeft(tabW));
+        tr.removeFromLeft(3);
+        pianoRollTabBtn_.setBounds(tr.removeFromLeft(tabW));
         tr.removeFromLeft(3);
         mixerTabBtn_.setBounds(tr.removeFromLeft(tabW));
         tr.removeFromLeft(3);
@@ -1023,6 +1052,10 @@ void RokajAudioProcessorEditor::resized()
     {
         sequencerView_.setBounds(lcdScreenBounds_.reduced(3));
     }
+    else if (activeTab_ == TabMode::PianoRoll)
+    {
+        pianoRollView_.setBounds(lcdScreenBounds_.reduced(3));
+    }
     else if (activeTab_ == TabMode::Mixer)
     {
         mixerView_.setBounds(lcdScreenBounds_.reduced(3));
@@ -1057,13 +1090,70 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
             return true;
         }
     }
+    else if (activeTab_ == TabMode::PianoRoll)
+    {
+        if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
+        {
+            if (pianoRollView_.deleteSelectedNotes())
+                return true;
+        }
+        if (key == juce::KeyPress::escapeKey && pianoRollView_.hasSelectedNotes())
+        {
+            pianoRollView_.clearSelection();
+            return true;
+        }
+        if (key.getKeyCode() == juce::KeyPress::upKey)
+        {
+            if (key.getModifiers().isCommandDown())
+            {
+                pianoRollView_.transposeSelectedNotes(12);
+                return true;
+            }
+            if (key.getModifiers().isShiftDown())
+            {
+                pianoRollView_.transposeSelectedNotes(1);
+                return true;
+            }
+        }
+        if (key.getKeyCode() == juce::KeyPress::downKey)
+        {
+            if (key.getModifiers().isCommandDown())
+            {
+                pianoRollView_.transposeSelectedNotes(-12);
+                return true;
+            }
+            if (key.getModifiers().isShiftDown())
+            {
+                pianoRollView_.transposeSelectedNotes(-1);
+                return true;
+            }
+        }
+    }
 
     if (key.getModifiers().isCommandDown())
     {
         const auto ch = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
-        if (ch == 'A' && activeTab_ == TabMode::Sequence)
+        if (ch == 'A')
         {
-            sequencerView_.selectAllVisibleSteps();
+            if (activeTab_ == TabMode::Sequence)
+            {
+                sequencerView_.selectAllVisibleSteps();
+                return true;
+            }
+            if (activeTab_ == TabMode::PianoRoll)
+            {
+                pianoRollView_.selectAllNotes();
+                return true;
+            }
+        }
+        if (ch == 'D' && activeTab_ == TabMode::PianoRoll)
+        {
+            pianoRollView_.duplicateSelectedNotes();
+            return true;
+        }
+        if (ch == 'Q' && activeTab_ == TabMode::PianoRoll)
+        {
+            pianoRollView_.quantizeNotes();
             return true;
         }
         if (ch == 'Z')
@@ -1073,20 +1163,23 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
             else
                 processor_.undoPatternEdit();
             sequencerView_.syncFromProcessor();
+            pianoRollView_.syncFromProcessor();
             return true;
         }
         if (ch == 'Y')
         {
             processor_.redoPatternEdit();
             sequencerView_.syncFromProcessor();
+            pianoRollView_.syncFromProcessor();
             return true;
         }
     }
 
     if (key == juce::KeyPress::F1Key) { setActiveTab(TabMode::Sample); return true; }
     if (key == juce::KeyPress::F2Key) { setActiveTab(TabMode::Sequence); return true; }
-    if (key == juce::KeyPress::F3Key) { setActiveTab(TabMode::Mixer); return true; }
-    if (key == juce::KeyPress::F4Key) { setActiveTab(TabMode::Perform); return true; }
+    if (key == juce::KeyPress::F3Key) { setActiveTab(TabMode::PianoRoll); return true; }
+    if (key == juce::KeyPress::F4Key) { setActiveTab(TabMode::Mixer); return true; }
+    if (key == juce::KeyPress::F5Key) { setActiveTab(TabMode::Perform); return true; }
 
     const int code = static_cast<int>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode())));
     for (std::size_t i = 0; i < kPadKeyCodes.size(); ++i)

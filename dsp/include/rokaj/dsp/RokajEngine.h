@@ -88,7 +88,7 @@ public:
 
     std::size_t drainRecordedFrames(std::vector<float>& outLeft, std::vector<float>& outRight);
 
-    using PadTriggerCallback = void(*)(void* userData, std::size_t padIndex, float velocity, int semitoneOffset) noexcept;
+    using PadTriggerCallback = void(*)(void* userData, std::size_t padIndex, float velocity, int semitoneOffset, bool isNoteOn) noexcept;
 
     void process(
         const float* inputL,

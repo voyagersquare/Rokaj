@@ -90,6 +90,7 @@ public:
 
     // Send real-time MIDI NoteOn/NoteOff to a pad's hosted VST3 Instrument (lock-free)
     void enqueuePadMidiNote(std::size_t padIndex, bool isNoteOn, int midiNote, float velocity) noexcept;
+    void sendAllNotesOffToInstruments() noexcept;
 
     // Sample Browser Audition Preview
     void startPreviewSample(rokaj::dsp::SampleBufferPtr sample);
