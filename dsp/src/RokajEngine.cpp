@@ -296,14 +296,14 @@ void RokajEngine::process(
     activeSongStepTelemetry_.store(sequencer_.getCurrentSongStep(), std::memory_order_relaxed);
 }
 
-SampleBuffer RokajEngine::renderPatternOffline(std::size_t patternIndex, double sampleRate) const
+SampleBuffer RokajEngine::renderPatternOffline(std::size_t patternIndex, double sampleRate, double tailSeconds) const
 {
     if (patternIndex >= kNumPatterns)
         return {};
-    return renderSongOffline({ patternIndex }, sampleRate);
+    return renderSongOffline({ patternIndex }, sampleRate, tailSeconds);
 }
 
-SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate) const
+SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate, double tailSeconds) const
 {
     SampleBuffer result {};
     result.sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
@@ -321,7 +321,9 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
 
     const double bpm = sequencer_.getBpm();
     const double seconds = (totalBeats / bpm) * 60.0;
-    const auto totalSamples = static_cast<std::size_t>(std::max(1.0, std::round(seconds * result.sampleRate)));
+    const auto mainSamples = static_cast<std::size_t>(std::max(1.0, std::round(seconds * result.sampleRate)));
+    const auto tailSamples = static_cast<std::size_t>(std::max(0.0, std::round(std::clamp(tailSeconds, 0.0, 12.0) * result.sampleRate)));
+    const std::size_t totalSamples = mainSamples + tailSamples;
 
     result.left.assign(totalSamples, 0.0f);
     result.right.assign(totalSamples, 0.0f);
@@ -371,9 +373,15 @@ SampleBuffer RokajEngine::renderSongOffline(const std::vector<std::size_t>& chai
         float* outR = result.right.data() + pos;
 
         triggers.clear();
-        offlineSeq.process(count, outL, outR, [&](const SequencerTrigger& trig) {
-            triggers.push_back(trig);
-        });
+        if (pos < mainSamples)
+        {
+            const std::size_t seqCount = std::min(count, mainSamples - pos);
+            offlineSeq.process(seqCount, outL, outR, [&](const SequencerTrigger& trig) {
+                triggers.push_back(trig);
+            });
+            if (pos + count >= mainSamples)
+                offlineSeq.setPlaying(false);
+        }
 
         offlineMixer.clearSendAccumulators(count);
         if (triggers.empty())

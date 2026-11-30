@@ -131,6 +131,7 @@ public:
     // Project save/load, export WAV, demo kit
     bool saveProject(const juce::File& file) const;
     bool loadProject(const juce::File& file);
+    bool exportAudio(const juce::File& file, const rokaj::io::ExportOptions& options, juce::String& outError) const;
     bool exportActivePatternWav(const juce::File& file) const;
     bool exportSongWav(const juce::File& file) const;
     bool exportSelectedPadWav(const juce::File& file) const;

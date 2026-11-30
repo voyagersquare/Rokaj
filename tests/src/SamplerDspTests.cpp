@@ -746,3 +746,70 @@ TEST_CASE("PatternSequencer emits gated Note-On and timed Note-Off for Piano Rol
     REQUIRE(noteOffCount == 3);
 }
 
+extern "C"
+{
+#include "layer3.h"
+}
+
+TEST_CASE("Offline render supports reverb tail and Shine encodes valid 320kbps MP3", "[dsp][export][mp3]")
+{
+    auto engine = std::make_unique<RokajEngine>();
+    engine->prepare(ProcessSpec { .sampleRate = 48000.0, .maxBlockSize = 512, .numChannels = 2 });
+    engine->setPadSample(0, makeSineSample(24000, 440.0, 48000.0));
+    PadSettings ps {};
+    ps.reverbSend = 0.6f;
+    engine->setPadSettingsImmediate(0, ps);
+
+    Pattern pat {};
+    pat.lengthBars = 1; // 4 beats at 120 BPM = 2.0 s = 96000 samples
+    pat.events.push_back(SeqEvent { .beatPosition = 0.0, .padIndex = 0, .velocity = 0.9f, .semitoneOffset = 0 });
+    engine->setPatternImmediate(0, pat);
+    engine->sequencer().setBpm(120.0);
+
+    const auto rendered = engine->renderPatternOffline(0, 48000.0, 1.0); // +1.0s tail = 144000 samples
+    REQUIRE(rendered.numSamples() == 144000);
+
+    // Encode with shine_mp3 at 48000 Hz, 320 kbps Joint Stereo
+    REQUIRE(shine_check_config(48000, 320) >= 0);
+    shine_config_t cfg {};
+    shine_set_config_mpeg_defaults(&cfg.mpeg);
+    cfg.wave.channels = PCM_STEREO;
+    cfg.wave.samplerate = 48000;
+    cfg.mpeg.bitr = 320;
+    cfg.mpeg.mode = JOINT_STEREO;
+
+    shine_t enc = shine_initialise(&cfg);
+    REQUIRE(enc != nullptr);
+
+    const int sp = shine_samples_per_pass(enc);
+    std::vector<int16_t> pcm(static_cast<std::size_t>(sp * 2), 0);
+    std::vector<unsigned char> mp3Bytes;
+
+    for (std::size_t pos = 0; pos < rendered.numSamples(); pos += static_cast<std::size_t>(sp))
+    {
+        std::fill(pcm.begin(), pcm.end(), static_cast<int16_t>(0));
+        const std::size_t avail = std::min<std::size_t>(static_cast<std::size_t>(sp), rendered.numSamples() - pos);
+        for (std::size_t i = 0; i < avail; ++i)
+        {
+            pcm[i * 2] = static_cast<int16_t>(std::clamp(rendered.left[pos + i], -1.0f, 1.0f) * 32767.0f);
+            pcm[i * 2 + 1] = static_cast<int16_t>(std::clamp(rendered.right[pos + i], -1.0f, 1.0f) * 32767.0f);
+        }
+        int written = 0;
+        unsigned char* out = shine_encode_buffer_interleaved(enc, pcm.data(), &written);
+        if (written > 0 && out != nullptr)
+            mp3Bytes.insert(mp3Bytes.end(), out, out + written);
+    }
+
+    int flushed = 0;
+    unsigned char* tail = shine_flush(enc, &flushed);
+    if (flushed > 0 && tail != nullptr)
+        mp3Bytes.insert(mp3Bytes.end(), tail, tail + flushed);
+    shine_close(enc);
+
+    // 3 seconds at 320 kbps ~= 120 KB; verify valid MPEG-1 Layer 3 frame sync header (0xFF 0xFB)
+    REQUIRE(mp3Bytes.size() > 80000);
+    REQUIRE(mp3Bytes[0] == 0xFF);
+    REQUIRE((mp3Bytes[1] & 0xE0) == 0xE0);
+}
+
+

@@ -1264,78 +1264,121 @@ bool RokajAudioProcessor::loadProject(const juce::File& file)
     return true;
 }
 
+bool RokajAudioProcessor::exportAudio(
+    const juce::File& file,
+    const rokaj::io::ExportOptions& options,
+    juce::String& outError) const
+{
+    double renderSr = options.sampleRate > 0.0 ? options.sampleRate : currentSampleRate_;
+    if (options.format == rokaj::io::ExportFormat::Mp3)
+        renderSr = (std::abs(renderSr - 44100.0) < 500.0) ? 44100.0 : 48000.0;
+
+    rokaj::dsp::SampleBuffer rendered {};
+
+    if (options.source == rokaj::io::ExportSource::SelectedPad)
+    {
+        const std::size_t pad = getSelectedPad();
+        const auto& src = uiPadSamples_[pad];
+        if (!src || src->empty())
+        {
+            outError = "Selected pad has no audio sample to export.";
+            return false;
+        }
+
+        const auto& s = uiPadSettings_[pad];
+        const std::size_t total = src->numSamples();
+        const auto startIdx = static_cast<std::size_t>(std::clamp(static_cast<double>(s.startNormalized) * static_cast<double>(total), 0.0, static_cast<double>(total - 1)));
+        const auto endIdx = static_cast<std::size_t>(std::clamp(static_cast<double>(s.endNormalized) * static_cast<double>(total), static_cast<double>(startIdx + 1), static_cast<double>(total)));
+
+        rendered.sampleRate = src->sampleRate;
+        rendered.name = src->name;
+        rendered.left.assign(src->left.begin() + static_cast<std::ptrdiff_t>(startIdx), src->left.begin() + static_cast<std::ptrdiff_t>(endIdx));
+        rendered.right.assign(src->right.begin() + static_cast<std::ptrdiff_t>(startIdx), src->right.begin() + static_cast<std::ptrdiff_t>(endIdx));
+
+        if (s.reverse)
+        {
+            std::reverse(rendered.left.begin(), rendered.left.end());
+            std::reverse(rendered.right.begin(), rendered.right.end());
+        }
+
+        const float gain = rokaj::dsp::dbToGain(s.gainDb);
+        for (std::size_t i = 0; i < rendered.numSamples(); ++i)
+        {
+            rendered.left[i] *= gain;
+            rendered.right[i] *= gain;
+        }
+    }
+    else
+    {
+        auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
+        offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = renderSr, .maxBlockSize = 512, .numChannels = 2 });
+        for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+        {
+            offline->setPadSample(i, uiPadSamples_[i]);
+            offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
+        }
+        for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
+            offline->setPatternImmediate(p, uiPatterns_[p]);
+        offline->sequencer().setBpm(uiBpm_);
+        offline->sequencer().setSwing(uiSwing_);
+        offline->performFx().setParameters(uiFxParams_);
+        offline->mixerBus().setSendBusParams(uiSendBusParams_);
+
+        if (options.source == rokaj::io::ExportSource::FullSong)
+        {
+            const auto chain = uiSongChain_.empty() ? std::vector<std::size_t> { uiActivePattern_ } : uiSongChain_;
+            rendered = offline->renderSongOffline(chain, renderSr, options.tailSeconds);
+        }
+        else
+        {
+            rendered = offline->renderPatternOffline(uiActivePattern_, renderSr, options.tailSeconds);
+        }
+
+        const float masterGain = rokaj::dsp::dbToGain(uiMasterGainDb_);
+        if (std::abs(masterGain - 1.0f) > 1e-4f)
+        {
+            for (std::size_t i = 0; i < rendered.numSamples(); ++i)
+            {
+                rendered.left[i] *= masterGain;
+                rendered.right[i] *= masterGain;
+            }
+        }
+    }
+
+    return rokaj::io::AudioFileIO::exportAudioFile(file, rendered, options, outError);
+}
+
 bool RokajAudioProcessor::exportActivePatternWav(const juce::File& file) const
 {
-    auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
-    offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
-    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
-    {
-        offline->setPadSample(i, uiPadSamples_[i]);
-        offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
-    }
-    offline->setPatternImmediate(uiActivePattern_, uiPatterns_[uiActivePattern_]);
-    offline->sequencer().setBpm(uiBpm_);
-    offline->sequencer().setSwing(uiSwing_);
-    offline->performFx().setParameters(uiFxParams_);
-    offline->mixerBus().setSendBusParams(uiSendBusParams_);
-
-    const auto rendered = offline->renderPatternOffline(uiActivePattern_, currentSampleRate_);
-    return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
+    rokaj::io::ExportOptions opts {};
+    opts.source = rokaj::io::ExportSource::ActivePattern;
+    opts.format = rokaj::io::ExportFormat::Wav;
+    opts.sampleRate = currentSampleRate_;
+    opts.wavBitDepth = 24;
+    juce::String err;
+    return exportAudio(file, opts, err);
 }
 
 bool RokajAudioProcessor::exportSongWav(const juce::File& file) const
 {
-    const auto chain = uiSongChain_.empty() ? std::vector<std::size_t> { uiActivePattern_ } : uiSongChain_;
-    auto offline = std::make_unique<rokaj::dsp::RokajEngine>();
-    offline->prepare(rokaj::dsp::ProcessSpec { .sampleRate = currentSampleRate_, .maxBlockSize = 512, .numChannels = 2 });
-    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
-    {
-        offline->setPadSample(i, uiPadSamples_[i]);
-        offline->setPadSettingsImmediate(i, uiPadSettings_[i]);
-    }
-    for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
-        offline->setPatternImmediate(p, uiPatterns_[p]);
-    offline->sequencer().setBpm(uiBpm_);
-    offline->sequencer().setSwing(uiSwing_);
-    offline->performFx().setParameters(uiFxParams_);
-    offline->mixerBus().setSendBusParams(uiSendBusParams_);
-
-    const auto rendered = offline->renderSongOffline(chain, currentSampleRate_);
-    return rokaj::io::AudioFileIO::exportWavFile(file, rendered);
+    rokaj::io::ExportOptions opts {};
+    opts.source = rokaj::io::ExportSource::FullSong;
+    opts.format = rokaj::io::ExportFormat::Wav;
+    opts.sampleRate = currentSampleRate_;
+    opts.wavBitDepth = 24;
+    juce::String err;
+    return exportAudio(file, opts, err);
 }
 
 bool RokajAudioProcessor::exportSelectedPadWav(const juce::File& file) const
 {
-    const std::size_t pad = getSelectedPad();
-    const auto& src = uiPadSamples_[pad];
-    if (!src || src->empty())
-        return false;
-
-    const auto& s = uiPadSettings_[pad];
-    const std::size_t total = src->numSamples();
-    const auto startIdx = static_cast<std::size_t>(std::clamp(static_cast<double>(s.startNormalized) * static_cast<double>(total), 0.0, static_cast<double>(total - 1)));
-    const auto endIdx = static_cast<std::size_t>(std::clamp(static_cast<double>(s.endNormalized) * static_cast<double>(total), static_cast<double>(startIdx + 1), static_cast<double>(total)));
-
-    rokaj::dsp::SampleBuffer trimmed {};
-    trimmed.sampleRate = src->sampleRate;
-    trimmed.name = src->name;
-    trimmed.left.assign(src->left.begin() + static_cast<std::ptrdiff_t>(startIdx), src->left.begin() + static_cast<std::ptrdiff_t>(endIdx));
-    trimmed.right.assign(src->right.begin() + static_cast<std::ptrdiff_t>(startIdx), src->right.begin() + static_cast<std::ptrdiff_t>(endIdx));
-
-    if (s.reverse)
-    {
-        std::reverse(trimmed.left.begin(), trimmed.left.end());
-        std::reverse(trimmed.right.begin(), trimmed.right.end());
-    }
-
-    const float gain = rokaj::dsp::dbToGain(s.gainDb);
-    for (std::size_t i = 0; i < trimmed.numSamples(); ++i)
-    {
-        trimmed.left[i] *= gain;
-        trimmed.right[i] *= gain;
-    }
-
-    return rokaj::io::AudioFileIO::exportWavFile(file, trimmed);
+    rokaj::io::ExportOptions opts {};
+    opts.source = rokaj::io::ExportSource::SelectedPad;
+    opts.format = rokaj::io::ExportFormat::Wav;
+    opts.sampleRate = currentSampleRate_;
+    opts.wavBitDepth = 24;
+    juce::String err;
+    return exportAudio(file, opts, err);
 }
 
 void RokajAudioProcessor::resetNewProject()

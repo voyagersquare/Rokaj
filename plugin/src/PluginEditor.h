@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "ui/ChromaticKeyboardComponent.h"
+#include "ui/ExportDialogComponent.h"
 #include "ui/FilePluginBrowserComponent.h"
 #include "ui/MixerViewComponent.h"
 #include "ui/PadGridComponent.h"
@@ -159,6 +160,7 @@ private:
 
     std::array<bool, rokaj::dsp::kPadsPerBank> heldKeyPads_ {};
     std::unique_ptr<juce::FileChooser> fileChooser_;
+    juce::Component::SafePointer<juce::DialogWindow> exportDialogWindow_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RokajAudioProcessorEditor)
 };

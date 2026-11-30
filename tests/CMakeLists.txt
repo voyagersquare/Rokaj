@@ -5,6 +5,7 @@ add_executable(rokaj_dsp_tests
 target_link_libraries(rokaj_dsp_tests
     PRIVATE
         rokaj::dsp
+        shine_mp3
         Catch2::Catch2WithMain
 )
 

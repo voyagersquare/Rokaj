@@ -31,6 +31,8 @@ target_sources(Rokaj
         src/PluginEditor.h
         src/PluginEditor.cpp
         src/ui/RokajLookAndFeel.h
+        src/ui/ExportDialogComponent.h
+        src/ui/ExportDialogComponent.cpp
         src/ui/FilePluginBrowserComponent.h
         src/ui/FilePluginBrowserComponent.cpp
         src/ui/PadGridComponent.h
@@ -49,6 +51,10 @@ target_sources(Rokaj
         src/ui/PerformViewComponent.cpp
 )
 
+if(TARGET Rokaj_Standalone)
+    target_sources(Rokaj_Standalone PRIVATE src/StandaloneMain.cpp)
+endif()
+
 target_compile_features(Rokaj PRIVATE cxx_std_20)
 
 if(MSVC)
@@ -66,6 +72,7 @@ target_compile_definitions(Rokaj
         JUCE_USE_WINDOWS_MEDIA_FORMAT=1
         JUCE_MODAL_LOOPS_PERMITTED=0
         JUCE_PLUGINHOST_VST3=1
+        JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
 )
 
 if(WIN32)
@@ -75,6 +82,7 @@ endif()
 target_link_libraries(Rokaj
     PRIVATE
         rokaj::dsp
+        shine_mp3
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC

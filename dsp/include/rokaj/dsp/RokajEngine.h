@@ -101,8 +101,8 @@ public:
         const std::array<bool, kTotalPads>* forceActivePads = nullptr,
         PadTriggerCallback seqTriggerCallback = nullptr) noexcept;
 
-    [[nodiscard]] SampleBuffer renderPatternOffline(std::size_t patternIndex, double sampleRate) const;
-    [[nodiscard]] SampleBuffer renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate) const;
+    [[nodiscard]] SampleBuffer renderPatternOffline(std::size_t patternIndex, double sampleRate, double tailSeconds = 0.0) const;
+    [[nodiscard]] SampleBuffer renderSongOffline(const std::vector<std::size_t>& chain, double sampleRate, double tailSeconds = 0.0) const;
 
     // Telemetry (thread-safe)
     [[nodiscard]] bool isPadPlaying(std::size_t padIndex) const noexcept { return sampler_.isPadPlaying(padIndex); }

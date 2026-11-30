@@ -415,6 +415,15 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
 RokajAudioProcessorEditor::~RokajAudioProcessorEditor()
 {
     stopTimer();
+    if (exportDialogWindow_ != nullptr)
+    {
+        exportDialogWindow_->setLookAndFeel(nullptr);
+        if (auto* c = exportDialogWindow_->getContentComponent())
+            c->setLookAndFeel(nullptr);
+        exportDialogWindow_->exitModalState(0);
+        delete exportDialogWindow_.getComponent();
+        exportDialogWindow_ = nullptr;
+    }
     processor_.getPluginHost().closeAllPluginWindows();
     setLookAndFeel(nullptr);
 }
@@ -1296,65 +1305,33 @@ void RokajAudioProcessorEditor::openLoadProjectDialog()
 
 void RokajAudioProcessorEditor::showExportMenu()
 {
-    juce::PopupMenu menu;
-    menu.addItem(1, "Export Active Pattern Loop to WAV (24-bit)...");
-    menu.addItem(2, "Export Full Song Chain to WAV (24-bit)...");
-    menu.addItem(3, "Export Selected Pad to WAV (24-bit)...");
+    if (exportDialogWindow_ != nullptr)
+    {
+        exportDialogWindow_->toFront(true);
+        return;
+    }
 
-    menu.showMenuAsync(juce::PopupMenu::Options {}.withTargetComponent(&exportButton_), [this](int choice) {
-        if (choice == 1)
-        {
-            fileChooser_ = std::make_unique<juce::FileChooser>(
-                "Export Pattern WAV",
-                juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile("RokajPattern.wav"),
-                "*.wav");
-            fileChooser_->launchAsync(
-                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                [this](const juce::FileChooser& chooser) {
-                    auto f = chooser.getResult();
-                    if (f != juce::File {})
-                    {
-                        if (!f.hasFileExtension(".wav"))
-                            f = f.withFileExtension(".wav");
-                        (void) processor_.exportActivePatternWav(f);
-                    }
-                });
-        }
-        else if (choice == 2)
-        {
-            fileChooser_ = std::make_unique<juce::FileChooser>(
-                "Export Full Song WAV",
-                juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile("RokajSong.wav"),
-                "*.wav");
-            fileChooser_->launchAsync(
-                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                [this](const juce::FileChooser& chooser) {
-                    auto f = chooser.getResult();
-                    if (f != juce::File {})
-                    {
-                        if (!f.hasFileExtension(".wav"))
-                            f = f.withFileExtension(".wav");
-                        (void) processor_.exportSongWav(f);
-                    }
-                });
-        }
-        else if (choice == 3)
-        {
-            fileChooser_ = std::make_unique<juce::FileChooser>(
-                "Export Selected Pad WAV",
-                juce::File::getSpecialLocation(juce::File::userDesktopDirectory).getChildFile("RokajPad.wav"),
-                "*.wav");
-            fileChooser_->launchAsync(
-                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                [this](const juce::FileChooser& chooser) {
-                    auto f = chooser.getResult();
-                    if (f != juce::File {})
-                    {
-                        if (!f.hasFileExtension(".wav"))
-                            f = f.withFileExtension(".wav");
-                        (void) processor_.exportSelectedPadWav(f);
-                    }
-                });
-        }
-    });
+    auto content = std::make_unique<rokaj::ui::ExportDialogComponent>(processor_);
+    content->setLookAndFeel(&lookAndFeel_);
+    auto* rawContent = content.get();
+
+    juce::DialogWindow::LaunchOptions opts;
+    opts.dialogTitle = "Rokaj - Export Audio (WAV / MP3)";
+    opts.dialogBackgroundColour = rokaj::ui::colours::bgPanel;
+    opts.content.setOwned(content.release());
+    opts.componentToCentreAround = this;
+    opts.escapeKeyTriggersCloseButton = true;
+    opts.useNativeTitleBar = false;
+    opts.resizable = false;
+
+    auto* dw = opts.launchAsync();
+    if (dw != nullptr)
+    {
+        dw->setLookAndFeel(&lookAndFeel_);
+        exportDialogWindow_ = dw;
+        rawContent->onRequestClose = [safeDw = juce::Component::SafePointer<juce::DialogWindow>(dw)] {
+            if (safeDw != nullptr)
+                safeDw->exitModalState(0);
+        };
+    }
 }

@@ -1,4 +1,4 @@
-name: Windows x64 Portable Build & Test
+name: Windows x64 Build, Test & Installer
 
 on:
   push:
@@ -17,24 +17,25 @@ concurrency:
 
 jobs:
   build-windows-x64:
-    name: Build Windows x64 Portable (Standalone + Tests)
+    name: Build Windows x64 (Standalone, Tests & Installer)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache FetchContent sources (JUCE 8 & Catch2)
+      - name: Cache FetchContent sources (JUCE 8, Catch2 & Shine MP3)
         uses: actions/cache@v4
         with:
           path: |
             .cache/fetchcontent/juce-src
             .cache/fetchcontent/catch2-src
+            .cache/fetchcontent/shine-src
           key: ${{ runner.os }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: |
             ${{ runner.os }}-fetchcontent-
 
-      - name: Configure CMake (Windows x64 Portable)
+      - name: Configure CMake (Windows x64)
         shell: pwsh
         run: |
           cmake -S . -B build -A x64 `
@@ -44,7 +45,7 @@ jobs:
             -DROKAJ_BUILD_TESTS=ON `
             -DROKAJ_COPY_PLUGIN_AFTER_BUILD=OFF
 
-      - name: Build Release (Portable Standalone + Unit Tests)
+      - name: Build Release (Standalone, Scanner & Unit Tests)
         shell: pwsh
         run: cmake --build build --config Release --parallel
 
@@ -52,14 +53,14 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build --build-config Release --output-on-failure
 
-      - name: Stage Portable Artifact
+      - name: Stage Portable Binaries
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
           $standalonePath = "build/plugin/Rokaj_artefacts/Release/Standalone/Rokaj.exe"
           if (-not (Test-Path $standalonePath)) {
-            throw "Expected portable executable not found at $standalonePath"
+            throw "Expected standalone executable not found at $standalonePath"
           }
 
           $scannerFile = Get-ChildItem -Path "build/plugin" -Recurse -Filter "RokajScanner.exe" | Select-Object -First 1
@@ -71,8 +72,49 @@ jobs:
           Copy-Item -Force $standalonePath "dist/portable/Rokaj.exe"
           Copy-Item -Force $scannerFile.FullName "dist/portable/RokajScanner.exe"
 
-          Write-Host "Staged portable artifact:"
+          Write-Host "Staged binaries:"
           Get-ChildItem -Recurse "dist/portable" | Select-Object FullName, Length
+
+      - name: Build Standard Windows x64 Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            foreach ($c in $candidates) {
+              if (Test-Path $c) { $iscc = $c; break }
+            }
+          }
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup 6 via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found after installation."
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist/installer" | Out-Null
+          & $iscc /Q "installer\RokajSetup.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+          }
+
+          Write-Host "Built Windows Installer:"
+          Get-ChildItem -Recurse "dist/installer" | Select-Object FullName, Length
+
+      - name: Upload Windows x64 Standard Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rokaj-Windows-x64-Installer
+          path: dist/installer/Rokaj-2.0-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Windows x64 Portable ZIP Artifact
         uses: actions/upload-artifact@v4

@@ -1,13 +1,51 @@
 #include "AudioFileIO.h"
 
+extern "C"
+{
+#include "layer3.h"
+}
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <random>
 
 namespace rokaj::io
 {
+
+namespace
+{
+rokaj::dsp::SampleBuffer resampleLinear(const rokaj::dsp::SampleBuffer& src, double targetSampleRate)
+{
+    const double srcRate = src.sampleRate > 0.0 ? src.sampleRate : 44100.0;
+    const double dstRate = targetSampleRate > 0.0 ? targetSampleRate : srcRate;
+    if (src.empty() || std::abs(srcRate - dstRate) < 1.0)
+        return src;
+
+    const std::size_t srcLen = src.numSamples();
+    const double ratio = srcRate / dstRate;
+    const auto dstLen = static_cast<std::size_t>(std::max(1.0, std::round(static_cast<double>(srcLen) / ratio)));
+
+    rokaj::dsp::SampleBuffer out {};
+    out.sampleRate = dstRate;
+    out.name = src.name;
+    out.left.resize(dstLen);
+    out.right.resize(dstLen);
+
+    for (std::size_t i = 0; i < dstLen; ++i)
+    {
+        const double pos = static_cast<double>(i) * ratio;
+        const auto i0 = std::min(srcLen - 1, static_cast<std::size_t>(pos));
+        const auto i1 = std::min(srcLen - 1, i0 + 1);
+        const float frac = static_cast<float>(pos - static_cast<double>(i0));
+        out.left[i] = src.left[i0] + (src.left[i1] - src.left[i0]) * frac;
+        out.right[i] = src.right[i0] + (src.right[i1] - src.right[i0]) * frac;
+    }
+    return out;
+}
+} // namespace
 
 AudioFileIO::AudioFileIO()
 {
@@ -51,15 +89,49 @@ rokaj::dsp::SampleBufferPtr AudioFileIO::loadAudioFile(const juce::File& file) c
     return out;
 }
 
-bool AudioFileIO::writeWavToStream(juce::OutputStream& stream, const rokaj::dsp::SampleBuffer& buffer)
+bool AudioFileIO::writeWavToStream(
+    juce::OutputStream& stream,
+    const rokaj::dsp::SampleBuffer& buffer,
+    int bitDepth,
+    bool mono,
+    bool applyDither)
 {
     if (buffer.empty())
         return false;
 
+    const int bits = (bitDepth == 16 || bitDepth == 24 || bitDepth == 32) ? bitDepth : 24;
+    const unsigned int numChannels = mono ? 1U : 2U;
     const auto numSamples = static_cast<int>(buffer.numSamples());
-    juce::AudioBuffer<float> audio(2, numSamples);
-    std::copy_n(buffer.left.data(), static_cast<std::size_t>(numSamples), audio.getWritePointer(0));
-    std::copy_n(buffer.right.data(), static_cast<std::size_t>(numSamples), audio.getWritePointer(1));
+    juce::AudioBuffer<float> audio(static_cast<int>(numChannels), numSamples);
+
+    if (mono)
+    {
+        float* dst = audio.getWritePointer(0);
+        for (int i = 0; i < numSamples; ++i)
+            dst[i] = 0.5f * (buffer.left[static_cast<std::size_t>(i)] + buffer.right[static_cast<std::size_t>(i)]);
+    }
+    else
+    {
+        std::copy_n(buffer.left.data(), static_cast<std::size_t>(numSamples), audio.getWritePointer(0));
+        std::copy_n(buffer.right.data(), static_cast<std::size_t>(numSamples), audio.getWritePointer(1));
+    }
+
+    // Optional TPDF triangular dither for 16-bit PCM exports
+    if (bits == 16 && applyDither)
+    {
+        std::mt19937 rng(0x524F4B4AU);
+        std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
+        constexpr float lsb = 1.0f / 32768.0f;
+        for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+        {
+            float* ptr = audio.getWritePointer(ch);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float dither = (dist(rng) + dist(rng)) * lsb;
+                ptr[i] = std::clamp(ptr[i] + dither, -1.0f, 1.0f);
+            }
+        }
+    }
 
     juce::WavAudioFormat wavFormat;
     juce::MemoryBlock memBlock;
@@ -67,7 +139,7 @@ bool AudioFileIO::writeWavToStream(juce::OutputStream& stream, const rokaj::dsp:
         auto* memStream = new juce::MemoryOutputStream(memBlock, false);
         const double sr = buffer.sampleRate > 0.0 ? buffer.sampleRate : 44100.0;
         std::unique_ptr<juce::AudioFormatWriter> writer(
-            wavFormat.createWriterFor(memStream, sr, 2U, 24, {}, 0));
+            wavFormat.createWriterFor(memStream, sr, numChannels, bits, {}, 0));
         if (!writer)
             return false;
 
@@ -78,19 +150,199 @@ bool AudioFileIO::writeWavToStream(juce::OutputStream& stream, const rokaj::dsp:
     return stream.write(memBlock.getData(), memBlock.getSize());
 }
 
-bool AudioFileIO::exportWavFile(const juce::File& file, const rokaj::dsp::SampleBuffer& buffer)
+bool AudioFileIO::writeMp3ToStream(
+    juce::OutputStream& stream,
+    const rokaj::dsp::SampleBuffer& buffer,
+    int bitrateKbps,
+    Mp3ChannelMode mode,
+    juce::String& outError)
 {
     if (buffer.empty())
+    {
+        outError = "Audio buffer is empty.";
         return false;
+    }
 
-    if (file.existsAsFile())
-        file.deleteFile();
+    // MPEG-1 Layer 3 standard sample rates: 44100 Hz or 48000 Hz
+    const int sr = (std::abs(buffer.sampleRate - 44100.0) < 500.0) ? 44100 : 48000;
+    const rokaj::dsp::SampleBuffer encodedSrc = (std::abs(buffer.sampleRate - static_cast<double>(sr)) > 1.0)
+        ? resampleLinear(buffer, static_cast<double>(sr))
+        : buffer;
+
+    int bitr = bitrateKbps;
+    if (bitr != 128 && bitr != 160 && bitr != 192 && bitr != 256 && bitr != 320)
+        bitr = 320;
+
+    if (shine_check_config(sr, bitr) < 0)
+    {
+        outError = "Unsupported MP3 sample rate / bitrate combination.";
+        return false;
+    }
+
+    const bool isMono = (mode == Mp3ChannelMode::Mono);
+    shine_config_t config {};
+    shine_set_config_mpeg_defaults(&config.mpeg);
+    config.wave.channels = isMono ? PCM_MONO : PCM_STEREO;
+    config.wave.samplerate = sr;
+    config.mpeg.bitr = bitr;
+    config.mpeg.original = 1;
+    if (isMono)
+        config.mpeg.mode = MONO;
+    else if (mode == Mp3ChannelMode::Stereo)
+        config.mpeg.mode = STEREO;
+    else
+        config.mpeg.mode = JOINT_STEREO;
+
+    shine_t encoder = shine_initialise(&config);
+    if (encoder == nullptr)
+    {
+        outError = "Failed to initialize MP3 encoder.";
+        return false;
+    }
+
+    const int samplesPerPass = shine_samples_per_pass(encoder);
+    const int channels = isMono ? 1 : 2;
+    std::vector<int16_t> pcmChunk(static_cast<std::size_t>(samplesPerPass * channels), 0);
+
+    auto floatToInt16 = [](float v) noexcept -> int16_t {
+        const float clamped = std::clamp(v, -1.0f, 1.0f);
+        const long scaled = std::lround(clamped * 32767.0f);
+        return static_cast<int16_t>(std::clamp<long>(scaled, -32768L, 32767L));
+    };
+
+    const std::size_t total = encodedSrc.numSamples();
+    bool ok = true;
+
+    for (std::size_t pos = 0; pos < total; pos += static_cast<std::size_t>(samplesPerPass))
+    {
+        std::fill(pcmChunk.begin(), pcmChunk.end(), static_cast<int16_t>(0));
+        const std::size_t avail = std::min<std::size_t>(static_cast<std::size_t>(samplesPerPass), total - pos);
+        if (isMono)
+        {
+            for (std::size_t i = 0; i < avail; ++i)
+                pcmChunk[i] = floatToInt16(0.5f * (encodedSrc.left[pos + i] + encodedSrc.right[pos + i]));
+        }
+        else
+        {
+            for (std::size_t i = 0; i < avail; ++i)
+            {
+                pcmChunk[i * 2] = floatToInt16(encodedSrc.left[pos + i]);
+                pcmChunk[i * 2 + 1] = floatToInt16(encodedSrc.right[pos + i]);
+            }
+        }
+
+        int written = 0;
+        unsigned char* data = shine_encode_buffer_interleaved(encoder, pcmChunk.data(), &written);
+        if (written > 0 && data != nullptr)
+        {
+            if (!stream.write(data, static_cast<std::size_t>(written)))
+            {
+                outError = "Failed to write MP3 data to disk.";
+                ok = false;
+                break;
+            }
+        }
+    }
+
+    if (ok)
+    {
+        int flushed = 0;
+        unsigned char* tail = shine_flush(encoder, &flushed);
+        if (flushed > 0 && tail != nullptr)
+        {
+            if (!stream.write(tail, static_cast<std::size_t>(flushed)))
+            {
+                outError = "Failed to flush MP3 data to disk.";
+                ok = false;
+            }
+        }
+    }
+
+    shine_close(encoder);
+    return ok;
+}
+
+bool AudioFileIO::exportAudioFile(
+    const juce::File& file,
+    const rokaj::dsp::SampleBuffer& rawBuffer,
+    const ExportOptions& options,
+    juce::String& outError)
+{
+    if (rawBuffer.empty())
+    {
+        outError = "Nothing to export (audio buffer is empty).";
+        return false;
+    }
+
+    // Resample to target sample rate if requested
+    double targetSr = options.sampleRate > 0.0 ? options.sampleRate : rawBuffer.sampleRate;
+    if (options.format == ExportFormat::Mp3)
+        targetSr = (std::abs(targetSr - 44100.0) < 500.0) ? 44100.0 : 48000.0;
+
+    rokaj::dsp::SampleBuffer work = (std::abs(rawBuffer.sampleRate - targetSr) > 1.0)
+        ? resampleLinear(rawBuffer, targetSr)
+        : rawBuffer;
+
+    // Optional Peak Normalization (-0.3 dBFS)
+    if (options.normalize)
+    {
+        float peak = 0.0f;
+        for (std::size_t i = 0; i < work.numSamples(); ++i)
+            peak = std::max(peak, std::max(std::abs(work.left[i]), std::abs(work.right[i])));
+        if (peak > 1e-6f)
+        {
+            const float gain = 0.96605f / peak; // -0.3 dBFS
+            for (std::size_t i = 0; i < work.numSamples(); ++i)
+            {
+                work.left[i] = std::clamp(work.left[i] * gain, -1.0f, 1.0f);
+                work.right[i] = std::clamp(work.right[i] * gain, -1.0f, 1.0f);
+            }
+        }
+    }
+    else if (options.format == ExportFormat::Mp3 || options.wavBitDepth < 32)
+    {
+        for (std::size_t i = 0; i < work.numSamples(); ++i)
+        {
+            work.left[i] = std::clamp(work.left[i], -1.0f, 1.0f);
+            work.right[i] = std::clamp(work.right[i], -1.0f, 1.0f);
+        }
+    }
+
+    if (file.existsAsFile() && !file.deleteFile())
+    {
+        outError = "Could not overwrite existing file: " + file.getFullPathName();
+        return false;
+    }
 
     juce::FileOutputStream outStream(file);
     if (!outStream.openedOk())
+    {
+        outError = "Could not open output file for writing.";
         return false;
+    }
 
-    return writeWavToStream(outStream, buffer);
+    if (options.format == ExportFormat::Mp3)
+    {
+        const auto effectiveMode = options.mono ? Mp3ChannelMode::Mono : options.mp3Mode;
+        return writeMp3ToStream(outStream, work, options.mp3BitrateKbps, effectiveMode, outError);
+    }
+
+    if (!writeWavToStream(outStream, work, options.wavBitDepth, options.mono, options.wavDither))
+    {
+        outError = "Failed to encode WAV file.";
+        return false;
+    }
+    return true;
+}
+
+bool AudioFileIO::exportWavFile(const juce::File& file, const rokaj::dsp::SampleBuffer& buffer)
+{
+    ExportOptions opts {};
+    opts.format = ExportFormat::Wav;
+    opts.sampleRate = buffer.sampleRate > 0.0 ? buffer.sampleRate : 48000.0;
+    opts.wavBitDepth = 24;
+    juce::String err;
+    return exportAudioFile(file, buffer, opts, err);
 }
 
 rokaj::dsp::SampleBufferPtr AudioFileIO::readWavFromMemory(const void* data, std::size_t numBytes, const std::string& name)
