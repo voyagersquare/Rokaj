@@ -127,10 +127,32 @@ private:
     int hoverMidiNote_ = 60;
     std::vector<int> activeAuditionNotes_;
 
+    // Custom vector mini-keyboard icon button for opening the active pad's VST3 Instrument GUI
+    class KeyboardIconButton final : public juce::Button
+    {
+    public:
+        KeyboardIconButton() : Button("ShowVSTi") {}
+
+        void setHasInstrument(bool loaded) noexcept
+        {
+            if (hasInstrument_ != loaded)
+            {
+                hasInstrument_ = loaded;
+                repaint();
+            }
+        }
+
+        void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+
+    private:
+        bool hasInstrument_ = false;
+    };
+
     // Row 1 controls
     std::array<juce::TextButton, rokaj::dsp::kNumPatterns> patternButtons_;
     juce::ComboBox lengthCombo_;
     juce::ComboBox targetPadCombo_;
+    KeyboardIconButton showVstInstBtn_;
     juce::TextButton undoButton_ { "Undo" };
     juce::TextButton redoButton_ { "Redo" };
     juce::TextButton quantizeButton_ { "Quant" };

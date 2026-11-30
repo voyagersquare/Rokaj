@@ -72,10 +72,58 @@ constexpr std::array<ChordStampDef, 16> kChordStamps { {
 } };
 } // namespace
 
+void PianoRollViewComponent::KeyboardIconButton::paintButton(
+    juce::Graphics& g,
+    bool shouldDrawButtonAsHighlighted,
+    bool shouldDrawButtonAsDown)
+{
+    const auto bg = hasInstrument_ ? juce::Colour(0xff7c3aed) : juce::Colour(0xff2c3442);
+    getLookAndFeel().drawButtonBackground(g, *this, bg, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+
+    // Crisp mini piano keyboard icon (5 white keys + 3 black keys)
+    const auto box = getLocalBounds().toFloat().reduced(6.0f, 5.0f);
+    const float w = box.getWidth();
+    const float h = box.getHeight();
+    if (w < 10.0f || h < 8.0f)
+        return;
+
+    const auto frameCol = hasInstrument_ ? juce::Colour(0xfff5f3ff) : colours::textMuted;
+    const auto whiteKeyCol = hasInstrument_ ? juce::Colour(0xfff8fafc) : colours::textMuted.withAlpha(0.85f);
+    const auto blackKeyCol = juce::Colour(0xff141820);
+
+    // White key bed
+    g.setColour(whiteKeyCol);
+    g.fillRoundedRectangle(box, 2.0f);
+
+    // 5 white key dividers
+    const int numWhite = 5;
+    const float keyW = w / static_cast<float>(numWhite);
+    g.setColour(blackKeyCol.withAlpha(0.65f));
+    for (int k = 1; k < numWhite; ++k)
+    {
+        const float x = box.getX() + static_cast<float>(k) * keyW;
+        g.drawLine(x, box.getY() + 0.5f, x, box.getBottom() - 0.5f, 1.0f);
+    }
+
+    // 3 black keys (positions after white keys 0, 1, and 3 -> classic C-D-E-F-G silhouette!)
+    const float blackW = keyW * 0.58f;
+    const float blackH = h * 0.58f;
+    g.setColour(blackKeyCol);
+    for (const int idx : { 0, 1, 3 })
+    {
+        const float bx = box.getX() + static_cast<float>(idx + 1) * keyW - blackW * 0.5f;
+        g.fillRoundedRectangle(bx, box.getY(), blackW, blackH, 1.0f);
+    }
+
+    // Outer crisp outline
+    g.setColour(frameCol.withAlpha(hasInstrument_ ? 0.9f : 0.5f));
+    g.drawRoundedRectangle(box, 2.0f, 1.0f);
+}
+
 PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
     : processor_(processor)
 {
-    // Row 1: Pattern P1..P8 + Bars + Pad Selector + Undo/Redo/Quantize/Clear
+    // Row 1: Pattern P1..P8 + Bars + Pad Selector + Show VSTi (Keyboard Icon) + Undo/Redo/Quantize/Clear
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
     {
         auto& btn = patternButtons_[p];
@@ -121,6 +169,52 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
         }
     };
     addAndMakeVisible(targetPadCombo_);
+
+    showVstInstBtn_.setTooltip("Show / Open VST3 Instrument GUI for the active pad (or load a VSTi if empty)");
+    showVstInstBtn_.onClick = [this] {
+        const std::size_t pad = processor_.getSelectedPad();
+        auto& host = processor_.getPluginHost();
+        if (host.getPadInstrumentInfo(pad).loaded)
+        {
+            host.openPadInstrumentEditor(pad);
+            return;
+        }
+
+        const auto known = host.getKnownPlugins();
+        juce::Array<juce::PluginDescription> insts;
+        for (const auto& d : known)
+        {
+            if (d.isInstrument)
+                insts.add(d);
+        }
+
+        juce::PopupMenu menu;
+        if (insts.isEmpty())
+        {
+            menu.addItem(999, "No VST3 Instruments scanned (use Browser -> VST/FX -> Scan)", false, false);
+        }
+        else
+        {
+            for (int i = 0; i < insts.size() && i < 200; ++i)
+                menu.addItem(1 + i, insts[i].name);
+        }
+
+        menu.showMenuAsync(
+            juce::PopupMenu::Options {}.withTargetComponent(&showVstInstBtn_),
+            [this, pad, insts](int choice) {
+                if (choice >= 1 && (choice - 1) < insts.size())
+                {
+                    juce::String err;
+                    if (processor_.getPluginHost().loadVst3InstrumentToPad(pad, insts[choice - 1], err))
+                    {
+                        processor_.getPluginHost().openPadInstrumentEditor(pad);
+                        syncFromProcessor();
+                        if (onPatternModified) onPatternModified();
+                    }
+                }
+            });
+    };
+    addAndMakeVisible(showVstInstBtn_);
 
     undoButton_.setTooltip("Undo (Ctrl+Z)");
     undoButton_.onClick = [this] {
@@ -527,6 +621,12 @@ void PianoRollViewComponent::syncFromProcessor()
         targetPadCombo_.addItem(label, static_cast<int>(padIdx + 1));
     }
     targetPadCombo_.setSelectedId(static_cast<int>(selPad + 1), juce::dontSendNotification);
+
+    const auto activeInst = processor_.getPluginHost().getPadInstrumentInfo(selPad);
+    showVstInstBtn_.setHasInstrument(activeInst.loaded);
+    showVstInstBtn_.setTooltip(activeInst.loaded
+        ? ("Show VST3 Instrument GUI: " + activeInst.name)
+        : "Load VST3 Instrument on active pad");
 
     undoButton_.setEnabled(processor_.canUndo());
     redoButton_.setEnabled(processor_.canRedo());
@@ -1046,6 +1146,8 @@ void PianoRollViewComponent::resized()
     row1.removeFromRight(3);
     undoButton_.setBounds(row1.removeFromRight(54));
     row1.removeFromRight(6);
+    showVstInstBtn_.setBounds(row1.removeFromRight(44));
+    row1.removeFromRight(5);
     targetPadCombo_.setBounds(row1);
 
     area.removeFromTop(5);

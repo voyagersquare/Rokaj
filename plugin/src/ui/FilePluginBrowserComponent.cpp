@@ -376,7 +376,7 @@ void FilePluginBrowserComponent::rebuildEntries()
         else if (scanTxt.isNotEmpty())
             statusLabel_.setText(scanTxt, juce::dontSendNotification);
         else
-            statusLabel_.setText("6 Built-In · " + juce::String(plugins.size()) + " VST3 (click Scan)", juce::dontSendNotification);
+            statusLabel_.setText("6 Built-In | " + juce::String(plugins.size()) + " VST3 (click Scan)", juce::dontSendNotification);
     }
     else // BrowserTab::FavoritePlugins
     {
