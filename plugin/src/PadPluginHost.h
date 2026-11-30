@@ -36,6 +36,7 @@ struct FxSlotInfo
 struct PadInstrumentInfo
 {
     bool loaded = false;
+    bool bypassed = false;
     juce::String name;
     juce::String pluginId;
 };
@@ -69,7 +70,7 @@ public:
     std::function<void()> onPluginWindowPlayToggle;
     bool handlePluginWindowVirtualKey(unsigned int vkCode, bool isKeyUp, bool wasDown);
 
-    // Per-Pad 4 FX Insert Slots API (message thread)
+    // Per-Pad 7 FX Insert Slots API (message thread)
     bool loadBuiltInFxToSlot(std::size_t padIndex, std::size_t slotIndex, rokaj::dsp::BuiltInFxType type, float mix = 0.6f);
     bool loadVst3FxToSlot(std::size_t padIndex, std::size_t slotIndex, const juce::PluginDescription& desc, juce::String& outError);
     void setSlotBypassed(std::size_t padIndex, std::size_t slotIndex, bool bypassed);
@@ -79,8 +80,9 @@ public:
     [[nodiscard]] FxSlotInfo getFxSlotInfo(std::size_t padIndex, std::size_t slotIndex) const;
     [[nodiscard]] int findFirstEmptyFxSlot(std::size_t padIndex) const;
 
-    // Per-Pad VST3 Instrument API (message thread)
+    // Per-Pad VST3 Instrument Slot (Slot 1) API (message thread)
     bool loadVst3InstrumentToPad(std::size_t padIndex, const juce::PluginDescription& desc, juce::String& outError);
+    void setPadInstrumentBypassed(std::size_t padIndex, bool bypassed);
     void clearPadInstrument(std::size_t padIndex);
     void openPadInstrumentEditor(std::size_t padIndex);
     [[nodiscard]] PadInstrumentInfo getPadInstrumentInfo(std::size_t padIndex) const;
@@ -126,6 +128,7 @@ private:
         std::shared_ptr<juce::AudioPluginInstance> instrument;
         juce::String instrumentName;
         juce::String instrumentId;
+        bool instrumentBypassed = false;
         rokaj::dsp::SpscQueue<PadMidiMsg, 64> midiQueue {};
         int activeAutoOffCountdown = 0;
         int lastAutoOffNote = -1;

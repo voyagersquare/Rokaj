@@ -51,6 +51,7 @@ private:
     void runAutoChopTransient();
     void showSliceMenu();
     void showColorMenu();
+    void showInstrumentSlotMenu(std::size_t padIndex, juce::Point<int> screenPos);
     void showFxSlotMenu(std::size_t padIndex, std::size_t slotIndex, juce::Point<int> screenPos);
     [[nodiscard]] int getFxSlotAtPosition(juce::Point<int> pos) const noexcept;
     [[nodiscard]] juce::Rectangle<float> getWaveformArea() const noexcept;
@@ -69,8 +70,10 @@ private:
     std::vector<rokaj::dsp::SliceRange> previewSlices_;
     juce::Rectangle<int> waveformBounds_;
     juce::Rectangle<int> fxRackBounds_;
+    juce::Rectangle<int> instSlotBounds_;
     std::array<juce::Rectangle<int>, rokaj::dsp::kFxSlotsPerPad> fxSlotBounds_ {};
     int dragHoverFxSlot_ = -1;
+    bool dragHoverInstSlot_ = false;
     bool dragHoverWaveform_ = false;
 
     juce::Label titleLabel_;

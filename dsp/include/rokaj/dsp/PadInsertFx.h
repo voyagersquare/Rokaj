@@ -8,7 +8,7 @@
 namespace rokaj::dsp
 {
 
-inline constexpr std::size_t kFxSlotsPerPad = 4;
+inline constexpr std::size_t kFxSlotsPerPad = 7;
 
 enum class BuiltInFxType : int
 {

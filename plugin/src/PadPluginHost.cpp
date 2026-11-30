@@ -364,7 +364,8 @@ void PadPluginHost::prepare(double sampleRate, int maxBlockSize)
 
         for (auto& slot : pad.slots)
         {
-            slot.builtIn.prepare(sampleRate_);
+            if (slot.kind == FxSlotKind::BuiltIn)
+                slot.builtIn.prepare(sampleRate_);
             slot.builtIn.setBpm(bpm_);
             if (slot.vst)
                 slot.vst->prepareToPlay(sampleRate_, maxBlockSize_);
@@ -564,7 +565,7 @@ void PadPluginHost::refreshPadActiveFlag(std::size_t padIndex)
         return;
 
     auto& pad = pads_[padIndex];
-    bool active = (pad.instrument != nullptr);
+    bool active = (pad.instrument != nullptr && !pad.instrumentBypassed);
     if (!active)
     {
         for (const auto& slot : pad.slots)
@@ -767,7 +768,8 @@ bool PadPluginHost::loadBuiltInFxToSlot(std::size_t padIndex, std::size_t slotIn
         slot.name = juce::String(std::string(rokaj::dsp::getBuiltInFxName(type)));
         slot.pluginId = juce::String(static_cast<int>(type));
         slot.bypassed = false;
-        slot.builtIn.prepare(sampleRate_);
+        if (type != rokaj::dsp::BuiltInFxType::None)
+            slot.builtIn.prepare(sampleRate_);
         slot.builtIn.setBpm(bpm_);
         slot.builtIn.setType(type);
         slot.builtIn.setMix(mix);
@@ -955,6 +957,7 @@ bool PadPluginHost::loadVst3InstrumentToPad(
         pad.instrument = std::move(instance);
         pad.instrumentName = desc.name;
         pad.instrumentId = desc.createIdentifierString();
+        pad.instrumentBypassed = false;
         pad.midiQueue.clear();
         refreshPadActiveFlag(padIndex);
     }
@@ -965,6 +968,19 @@ bool PadPluginHost::loadVst3InstrumentToPad(
         retiredPlugins_.push_back(std::move(oldInst));
     }
     return true;
+}
+
+void PadPluginHost::setPadInstrumentBypassed(std::size_t padIndex, bool bypassed)
+{
+    if (padIndex >= rokaj::dsp::kTotalPads)
+        return;
+
+    auto& pad = pads_[padIndex];
+    const juce::SpinLock::ScopedLockType lock(pad.lock);
+    pad.instrumentBypassed = bypassed;
+    if (bypassed)
+        pad.midiQueue.push(PadMidiMsg { .isNoteOn = false, .noteNumber = -1, .velocity = 0.0f });
+    refreshPadActiveFlag(padIndex);
 }
 
 void PadPluginHost::clearPadInstrument(std::size_t padIndex)
@@ -981,6 +997,7 @@ void PadPluginHost::clearPadInstrument(std::size_t padIndex)
         oldInst = std::move(pad.instrument);
         pad.instrumentName.clear();
         pad.instrumentId.clear();
+        pad.instrumentBypassed = false;
         pad.midiQueue.clear();
         refreshPadActiveFlag(padIndex);
     }
@@ -1026,6 +1043,7 @@ PadInstrumentInfo PadPluginHost::getPadInstrumentInfo(std::size_t padIndex) cons
     auto& pad = const_cast<PadRackRuntime&>(pads_[padIndex]);
     const juce::SpinLock::ScopedLockType lock(pad.lock);
     info.loaded = (pad.instrument != nullptr);
+    info.bypassed = pad.instrumentBypassed;
     info.name = pad.instrumentName;
     info.pluginId = pad.instrumentId;
     return info;
@@ -1047,6 +1065,7 @@ void PadPluginHost::swapPads(std::size_t padA, std::size_t padB)
     std::swap(pads_[padA].instrument, pads_[padB].instrument);
     std::swap(pads_[padA].instrumentName, pads_[padB].instrumentName);
     std::swap(pads_[padA].instrumentId, pads_[padB].instrumentId);
+    std::swap(pads_[padA].instrumentBypassed, pads_[padB].instrumentBypassed);
     pads_[padA].midiQueue.clear();
     pads_[padB].midiQueue.clear();
 
@@ -1149,8 +1168,8 @@ void PadPluginHost::processPadInsertsAndInstrument(
 
     const int n = static_cast<int>(std::min<std::size_t>(numSamples, static_cast<std::size_t>(pluginScratchBuffer_.getNumSamples())));
 
-    // 1. Hosted VST3 Instrument on this pad (renders into scratch & adds to pad buffer)
-    if (pad.instrument)
+    // 1. Hosted VST3 Instrument on Slot 1 (renders into scratch & adds to pad buffer)
+    if (pad.instrument && !pad.instrumentBypassed)
     {
         pluginScratchMidi_.clear();
         PadMidiMsg msg {};
@@ -1188,7 +1207,7 @@ void PadPluginHost::processPadInsertsAndInstrument(
         }
     }
 
-    // 2. Per-pad 4 FX Insert Slots (Slot 1 -> Slot 2 -> Slot 3 -> Slot 4)
+    // 2. Per-pad 7 FX Insert Slots (FX 1 -> FX 7)
     for (auto& slot : pad.slots)
     {
         if (slot.kind == FxSlotKind::Empty || slot.bypassed)

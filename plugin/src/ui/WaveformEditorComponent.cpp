@@ -319,6 +319,75 @@ int WaveformEditorComponent::getFxSlotAtPosition(juce::Point<int> pos) const noe
     return -1;
 }
 
+void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce::Point<int> screenPos)
+{
+    auto& host = processor_.getPluginHost();
+    const auto info = host.getPadInstrumentInfo(padIndex);
+
+    juce::PopupMenu menu;
+    if (info.loaded)
+    {
+        menu.addItem(1, "Open Instrument GUI (" + info.name + ")");
+        menu.addItem(2, info.bypassed ? "Enable Instrument" : "Bypass Instrument");
+        menu.addItem(3, "Remove Instrument");
+        menu.addSeparator();
+    }
+
+    const auto known = host.getKnownPlugins();
+    juce::Array<juce::PluginDescription> vstInstruments;
+    for (const auto& d : known)
+    {
+        if (d.isInstrument)
+            vstInstruments.add(d);
+    }
+
+    if (!vstInstruments.isEmpty())
+    {
+        juce::PopupMenu instMenu;
+        for (int i = 0; i < vstInstruments.size() && i < 200; ++i)
+            instMenu.addItem(200 + i, vstInstruments[i].name);
+        menu.addSubMenu("Load VST3 Instrument (Synth / Drums)", instMenu);
+    }
+    else
+    {
+        menu.addItem(999, "No VST3 Instruments scanned yet (use Browser -> VST/FX -> Scan)", false, false);
+    }
+
+    menu.showMenuAsync(
+        juce::PopupMenu::Options {}.withTargetScreenArea({ screenPos.x, screenPos.y, 1, 1 }),
+        [this, padIndex, info, vstInstruments](int choice) {
+            auto& h = processor_.getPluginHost();
+            if (choice == 1)
+            {
+                h.openPadInstrumentEditor(padIndex);
+                return;
+            }
+            if (choice == 2)
+            {
+                h.setPadInstrumentBypassed(padIndex, !info.bypassed);
+                syncFromSelectedPad();
+                if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice == 3)
+            {
+                h.clearPadInstrument(padIndex);
+                syncFromSelectedPad();
+                if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice >= 200 && (choice - 200) < vstInstruments.size())
+            {
+                juce::String err;
+                if (h.loadVst3InstrumentToPad(padIndex, vstInstruments[choice - 200], err))
+                {
+                    syncFromSelectedPad();
+                    if (onPadModified) onPadModified();
+                }
+            }
+        });
+}
+
 void WaveformEditorComponent::showFxSlotMenu(std::size_t padIndex, std::size_t slotIndex, juce::Point<int> screenPos)
 {
     auto& host = processor_.getPluginHost();
@@ -664,7 +733,7 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
     g.setColour(dragHoverWaveform_ ? colours::accentBright : colours::border);
     g.drawRoundedRectangle(wf, 7.0f, dragHoverWaveform_ ? 2.2f : 1.0f);
 
-    // 4 Per-Pad FX Insert Slots Rack
+    // 8-Slot Per-Pad Rack: Slot 1 = VST3 Instrument (Synth / Drum Machine), Slots 2..8 = 7 FX Insert Slots
     if (!fxRackBounds_.isEmpty())
     {
         const auto rack = fxRackBounds_.toFloat();
@@ -678,11 +747,80 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
         const juce::String rackTitle = "PAD "
             + juce::String::charToString(static_cast<juce::juce_wchar>(bankChar))
             + juce::String(localNum)
-            + " FX SLOTS  (DRAG FROM BROWSER)";
+            + " RACK  (1 INST + 7 FX)";
         g.setColour(colours::textMuted);
-        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-        g.drawText(rackTitle, fxRackBounds_.getX() + 6, fxRackBounds_.getY() + 2, fxRackBounds_.getWidth() - 12, 14, juce::Justification::centredLeft);
+        g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+        g.drawText(rackTitle, fxRackBounds_.getX() + 6, fxRackBounds_.getY() + 1, fxRackBounds_.getWidth() - 12, 14, juce::Justification::centredLeft);
 
+        constexpr float kPillW = 30.0f;
+        constexpr float kLedD = 5.2f;
+        constexpr float kBadgeW = 32.0f;
+        const juce::Colour instAccent(0xffc084fc); // Soft violet for VSTi Instrument slot
+
+        // --- SLOT 1 (Top): VST3 Instrument / Synth / Drum Machine ---
+        if (!instSlotBounds_.isEmpty())
+        {
+            const auto slotR = instSlotBounds_.toFloat();
+            const bool occupied = instInfo.loaded;
+            const bool bypassed = instInfo.bypassed;
+
+            juce::Colour bgCol = occupied ? juce::Colour(0xff271d3a) : juce::Colour(0xff171522);
+            if (occupied && bypassed)
+                bgCol = juce::Colour(0xff1c1a27);
+            if (dragHoverInstSlot_)
+                bgCol = instAccent.withAlpha(0.32f);
+
+            g.setColour(bgCol);
+            g.fillRoundedRectangle(slotR, 3.0f);
+
+            g.setColour(dragHoverInstSlot_
+                ? instAccent.brighter(0.25f)
+                : (occupied ? instAccent.withAlpha(bypassed ? 0.35f : 0.72f) : instAccent.withAlpha(0.28f)));
+            g.drawRoundedRectangle(slotR.reduced(0.5f), 3.0f, dragHoverInstSlot_ ? 1.6f : 1.0f);
+
+            const juce::Rectangle<float> pill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(8.0f, slotR.getHeight() - 4.0f));
+            g.setColour(juce::Colour(0xff140f20));
+            g.fillRoundedRectangle(pill, 2.0f);
+            g.setColour(occupied && !bypassed ? instAccent.brighter(0.2f) : instAccent.withAlpha(0.75f));
+            g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+            g.drawText("INST", pill, juce::Justification::centred);
+
+            const float ledX = pill.getRight() + 4.0f;
+            const float ledY = slotR.getCentreY() - kLedD * 0.5f;
+            juce::Colour ledCol = juce::Colour(0xff343045);
+            if (occupied)
+                ledCol = bypassed ? colours::accentRed.withAlpha(0.55f) : instAccent.brighter(0.15f);
+            g.setColour(ledCol);
+            g.fillEllipse(ledX, ledY, kLedD, kLedD);
+
+            float textRight = slotR.getRight() - 5.0f;
+            if (occupied)
+            {
+                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(8.0f, slotR.getHeight() - 4.0f));
+                g.setColour(instAccent.withAlpha(bypassed ? 0.12f : 0.24f));
+                g.fillRoundedRectangle(badgeR, 2.0f);
+                g.setColour(bypassed ? colours::textMuted : instAccent.brighter(0.15f));
+                g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+                g.drawText("VSTi", badgeR, juce::Justification::centred);
+                textRight = badgeR.getX() - 4.0f;
+            }
+
+            const float textX = ledX + kLedD + 5.0f;
+            g.setFont(juce::Font(juce::FontOptions(9.5f, occupied ? juce::Font::bold : juce::Font::plain)));
+            g.setColour(occupied
+                ? (bypassed ? colours::textMuted : colours::textPrimary)
+                : instAccent.withAlpha(0.55f));
+            const juce::String label = occupied
+                ? instInfo.name
+                : (dragHoverInstSlot_ ? "Drop VST3 Instrument" : "Empty VSTi (Synth / Drums)");
+            g.drawText(label, juce::Rectangle<float>(textX, slotR.getY(), std::max(10.0f, textRight - textX), slotR.getHeight()), juce::Justification::centredLeft, true);
+
+            // Subtle divider separating Slot 1 (INST) from Slots 2..8 (FX 1..7)
+            g.setColour(colours::border.withAlpha(0.55f));
+            g.drawHorizontalLine(instSlotBounds_.getBottom() + 2, rack.getX() + 6.0f, rack.getRight() - 6.0f);
+        }
+
+        // --- SLOTS 2..8: 7 Per-Pad FX Insert Slots (VST3 FX & Built-In FX) ---
         for (std::size_t i = 0; i < rokaj::dsp::kFxSlotsPerPad; ++i)
         {
             const auto slotR = fxSlotBounds_[i].toFloat();
@@ -690,60 +828,58 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
             const bool isHovered = (dragHoverFxSlot_ == static_cast<int>(i));
             const bool occupied = (info.kind != rokaj::host::FxSlotKind::Empty);
 
-            juce::Colour bgCol = occupied ? juce::Colour(0xff263445) : juce::Colour(0xff141a22);
+            juce::Colour bgCol = occupied ? juce::Colour(0xff233142) : juce::Colour(0xff141a22);
             if (occupied && info.bypassed)
                 bgCol = juce::Colour(0xff1c222b);
             if (isHovered)
                 bgCol = colours::accent.withAlpha(0.32f);
 
             g.setColour(bgCol);
-            g.fillRoundedRectangle(slotR, 4.0f);
+            g.fillRoundedRectangle(slotR, 3.0f);
 
-            g.setColour(isHovered ? colours::accentBright : (occupied ? colours::border.brighter(0.25f) : colours::border.withAlpha(0.55f)));
-            g.drawRoundedRectangle(slotR.reduced(0.5f), 4.0f, isHovered ? 1.8f : 1.0f);
+            g.setColour(isHovered ? colours::accentBright : (occupied ? colours::border.brighter(0.25f) : colours::border.withAlpha(0.50f)));
+            g.drawRoundedRectangle(slotR.reduced(0.5f), 3.0f, isHovered ? 1.6f : 0.9f);
 
-            // Slot number pill
-            const juce::Rectangle<float> numPill(slotR.getX() + 4.0f, slotR.getY() + 3.0f, 16.0f, slotR.getHeight() - 6.0f);
+            // Slot pill ("FX 1" .. "FX 7")
+            const juce::Rectangle<float> numPill(slotR.getX() + 3.0f, slotR.getY() + 2.0f, kPillW, std::max(8.0f, slotR.getHeight() - 4.0f));
             g.setColour(colours::bezelInner);
-            g.fillRoundedRectangle(numPill, 2.5f);
+            g.fillRoundedRectangle(numPill, 2.0f);
             g.setColour(occupied ? colours::accentBright : colours::textMuted.withAlpha(0.65f));
-            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-            g.drawText(juce::String(static_cast<int>(i + 1)), numPill, juce::Justification::centred);
+            g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+            g.drawText("FX " + juce::String(static_cast<int>(i + 1)), numPill, juce::Justification::centred);
 
             // Power / Active LED dot
-            const float ledD = 6.0f;
-            const float ledX = numPill.getRight() + 5.0f;
-            const float ledY = slotR.getCentreY() - ledD * 0.5f;
+            const float ledX = numPill.getRight() + 4.0f;
+            const float ledY = slotR.getCentreY() - kLedD * 0.5f;
             juce::Colour ledCol = juce::Colour(0xff303844);
             if (occupied)
                 ledCol = info.bypassed ? colours::accentRed.withAlpha(0.55f) : colours::accentGreen;
             g.setColour(ledCol);
-            g.fillEllipse(ledX, ledY, ledD, ledD);
+            g.fillEllipse(ledX, ledY, kLedD, kLedD);
 
             // Right kind/mix badge
-            float textRight = slotR.getRight() - 6.0f;
+            float textRight = slotR.getRight() - 5.0f;
             if (occupied)
             {
                 const juce::String badge = (info.kind == rokaj::host::FxSlotKind::Vst3)
                     ? "VST3"
                     : (juce::String(static_cast<int>(info.builtInMix * 100.0f)) + "%");
-                const float bw = 34.0f;
-                const juce::Rectangle<float> badgeR(slotR.getRight() - bw - 4.0f, slotR.getY() + 3.0f, bw, slotR.getHeight() - 6.0f);
+                const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(8.0f, slotR.getHeight() - 4.0f));
                 const auto badgeCol = (info.kind == rokaj::host::FxSlotKind::Vst3) ? colours::accentBright : colours::accentCyan;
                 g.setColour(badgeCol.withAlpha(info.bypassed ? 0.12f : 0.22f));
-                g.fillRoundedRectangle(badgeR, 2.5f);
+                g.fillRoundedRectangle(badgeR, 2.0f);
                 g.setColour(info.bypassed ? colours::textMuted : badgeCol);
-                g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+                g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
                 g.drawText(badge, badgeR, juce::Justification::centred);
                 textRight = badgeR.getX() - 4.0f;
             }
 
             // Slot name
-            const float textX = ledX + ledD + 6.0f;
-            g.setFont(juce::Font(juce::FontOptions(10.5f, occupied ? juce::Font::bold : juce::Font::plain)));
+            const float textX = ledX + kLedD + 5.0f;
+            g.setFont(juce::Font(juce::FontOptions(9.5f, occupied ? juce::Font::bold : juce::Font::plain)));
             g.setColour(occupied
                 ? (info.bypassed ? colours::textMuted : colours::textPrimary)
-                : colours::textMuted.withAlpha(0.50f));
+                : colours::textMuted.withAlpha(0.45f));
             const juce::String label = occupied
                 ? info.name
                 : (isHovered ? "Drop to load FX" : "Empty FX Slot");
@@ -837,10 +973,17 @@ void WaveformEditorComponent::resized()
     placeKnob(pitchSlider_, pitchLabel_);
     placeKnob(panSlider_, panLabel_);
 
-    // 4 stacked per-pad FX slots inside fxRackBounds_
-    auto slotsInner = fxRackBounds_.withTrimmedTop(17).reduced(5, 4);
-    const int gap = 3;
-    const int slotH = std::max(16, (slotsInner.getHeight() - gap * (static_cast<int>(rokaj::dsp::kFxSlotsPerPad) - 1)) / static_cast<int>(rokaj::dsp::kFxSlotsPerPad));
+    // 8 stacked slots inside fxRackBounds_: Slot 1 = VST3 Instrument (INST), Slots 2..8 = 7 FX Insert Slots
+    auto slotsInner = fxRackBounds_.withTrimmedTop(15).reduced(5, 3);
+    const int numFx = static_cast<int>(rokaj::dsp::kFxSlotsPerPad);
+    const int totalSlots = 1 + numFx; // 8 slots total
+    const int gap = 2;
+    const int instDividerGap = 3;
+    const int totalGaps = gap * (totalSlots - 1) + instDividerGap;
+    const int slotH = std::max(14, (slotsInner.getHeight() - totalGaps) / totalSlots);
+
+    instSlotBounds_ = slotsInner.removeFromTop(slotH);
+    slotsInner.removeFromTop(gap + instDividerGap);
     for (std::size_t i = 0; i < rokaj::dsp::kFxSlotsPerPad; ++i)
     {
         fxSlotBounds_[i] = slotsInner.removeFromTop(slotH);
@@ -852,7 +995,23 @@ void WaveformEditorComponent::mouseDown(const juce::MouseEvent& event)
 {
     const std::size_t pad = processor_.getSelectedPad();
 
-    // Check 4 Per-Pad FX Slots first
+    // Check Slot 1 (VST3 Instrument / Synth / Drum Machine) first
+    if (instSlotBounds_.contains(event.getPosition()))
+    {
+        const auto instInfo = processor_.getPluginHost().getPadInstrumentInfo(pad);
+        if (event.mods.isPopupMenu() || !instInfo.loaded)
+        {
+            showInstrumentSlotMenu(pad, event.getScreenPosition());
+        }
+        else
+        {
+            // Left-click on loaded VST3 Instrument opens its native GUI!
+            processor_.getPluginHost().openPadInstrumentEditor(pad);
+        }
+        return;
+    }
+
+    // Check Slots 2..8 (7 Per-Pad FX Insert Slots)
     const int fxSlot = getFxSlotAtPosition(event.getPosition());
     if (fxSlot >= 0)
     {
@@ -968,6 +1127,7 @@ void WaveformEditorComponent::itemDragMove(const SourceDetails& dragSourceDetail
     const juce::String desc = dragSourceDetails.description.toString();
     const auto pos = dragSourceDetails.localPosition;
     int newSlot = -1;
+    bool newInst = false;
     bool newWave = false;
 
     if (desc.startsWith(drag::kBuiltInFxPrefix) || desc.startsWith(drag::kVstFxPrefix))
@@ -976,14 +1136,22 @@ void WaveformEditorComponent::itemDragMove(const SourceDetails& dragSourceDetail
         if (newSlot < 0 && fxRackBounds_.contains(pos))
             newSlot = processor_.getPluginHost().findFirstEmptyFxSlot(processor_.getSelectedPad());
     }
-    else if (desc.startsWith(drag::kSamplePrefix) || desc.startsWith(drag::kVstInstPrefix))
+    else if (desc.startsWith(drag::kVstInstPrefix))
+    {
+        newInst = instSlotBounds_.contains(pos) || fxRackBounds_.contains(pos);
+        newWave = waveformBounds_.contains(pos);
+        if (newWave)
+            newInst = true; // Visual cue: dropping VSTi loads into Slot 1 (INST)
+    }
+    else if (desc.startsWith(drag::kSamplePrefix))
     {
         newWave = waveformBounds_.contains(pos);
     }
 
-    if (newSlot != dragHoverFxSlot_ || newWave != dragHoverWaveform_)
+    if (newSlot != dragHoverFxSlot_ || newInst != dragHoverInstSlot_ || newWave != dragHoverWaveform_)
     {
         dragHoverFxSlot_ = newSlot;
+        dragHoverInstSlot_ = newInst;
         dragHoverWaveform_ = newWave;
         repaint();
     }
@@ -992,6 +1160,7 @@ void WaveformEditorComponent::itemDragMove(const SourceDetails& dragSourceDetail
 void WaveformEditorComponent::itemDragExit(const SourceDetails&)
 {
     dragHoverFxSlot_ = -1;
+    dragHoverInstSlot_ = false;
     dragHoverWaveform_ = false;
     repaint();
 }
@@ -1003,6 +1172,7 @@ void WaveformEditorComponent::itemDropped(const SourceDetails& dragSourceDetails
     const std::size_t pad = processor_.getSelectedPad();
 
     dragHoverFxSlot_ = -1;
+    dragHoverInstSlot_ = false;
     dragHoverWaveform_ = false;
 
     if (desc.startsWith(drag::kBuiltInFxPrefix))
