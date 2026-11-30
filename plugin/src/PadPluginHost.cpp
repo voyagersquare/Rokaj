@@ -1,4 +1,5 @@
 #include "PadPluginHost.h"
+#include "ArpexAudioPlugin.h"
 #include "FavoritesManager.h"
 
 #include <algorithm>
@@ -360,7 +361,11 @@ void PadPluginHost::prepare(double sampleRate, int maxBlockSize)
     {
         const juce::SpinLock::ScopedLockType lock(pad.lock);
         if (pad.instrument)
+        {
+            if (auto* arpex = dynamic_cast<ArpexAudioPlugin*>(pad.instrument.get()))
+                arpex->setBpm(bpm_);
             pad.instrument->prepareToPlay(sampleRate_, maxBlockSize_);
+        }
 
         for (auto& slot : pad.slots)
         {
@@ -380,6 +385,8 @@ void PadPluginHost::setBpm(double bpm) noexcept
     {
         if (pad.lock.tryEnter())
         {
+            if (auto* arpex = dynamic_cast<ArpexAudioPlugin*>(pad.instrument.get()))
+                arpex->setBpm(bpm_);
             for (auto& slot : pad.slots)
                 slot.builtIn.setBpm(bpm_);
             pad.lock.exit();
@@ -920,6 +927,40 @@ int PadPluginHost::findFirstEmptyFxSlot(std::size_t padIndex) const
     return 0;
 }
 
+bool PadPluginHost::loadBuiltInArpexToPad(std::size_t padIndex, std::size_t initialPresetIndex)
+{
+    if (padIndex >= rokaj::dsp::kTotalPads)
+        return false;
+
+    auto instance = std::make_shared<ArpexAudioPlugin>(initialPresetIndex);
+    instance->setBpm(bpm_);
+    instance->enableAllBuses();
+    instance->prepareToPlay(sampleRate_, maxBlockSize_);
+
+    const juce::String winKey = "inst_" + juce::String(static_cast<int>(padIndex));
+    closeEditorWindowForKey(winKey);
+
+    std::shared_ptr<juce::AudioPluginInstance> oldInst;
+    {
+        auto& pad = pads_[padIndex];
+        const juce::SpinLock::ScopedLockType lock(pad.lock);
+        oldInst = std::move(pad.instrument);
+        pad.instrument = std::move(instance);
+        pad.instrumentName = "Arpex";
+        pad.instrumentId = kArpexBuiltInId;
+        pad.instrumentBypassed = false;
+        pad.midiQueue.clear();
+        refreshPadActiveFlag(padIndex);
+    }
+
+    if (oldInst)
+    {
+        const juce::SpinLock::ScopedLockType lock(retiredLock_);
+        retiredPlugins_.push_back(std::move(oldInst));
+    }
+    return true;
+}
+
 bool PadPluginHost::loadVst3InstrumentToPad(
     std::size_t padIndex,
     const juce::PluginDescription& desc,
@@ -1016,11 +1057,13 @@ void PadPluginHost::openPadInstrumentEditor(std::size_t padIndex)
 
     std::shared_ptr<juce::AudioPluginInstance> instance;
     juce::String name;
+    bool isBuiltIn = false;
     {
         auto& pad = pads_[padIndex];
         const juce::SpinLock::ScopedLockType lock(pad.lock);
         instance = pad.instrument;
         name = pad.instrumentName;
+        isBuiltIn = (pad.instrumentId == kArpexBuiltInId);
     }
 
     if (instance)
@@ -1028,8 +1071,9 @@ void PadPluginHost::openPadInstrumentEditor(std::size_t padIndex)
         const char bankChar = static_cast<char>('A' + (padIndex / rokaj::dsp::kPadsPerBank));
         const int local = static_cast<int>((padIndex % rokaj::dsp::kPadsPerBank) + 1);
         const juce::String key = "inst_" + juce::String(static_cast<int>(padIndex));
+        const juce::String kindTag = isBuiltIn ? "SYNTH: " : "VSTi: ";
         const juce::String title = juce::String::charToString(static_cast<juce::juce_wchar>(bankChar))
-            + juce::String(local) + " · VSTi: " + name;
+            + juce::String(local) + " · " + kindTag + name;
         openEditorWindowForInstance(key, title, instance);
     }
 }
@@ -1044,9 +1088,49 @@ PadInstrumentInfo PadPluginHost::getPadInstrumentInfo(std::size_t padIndex) cons
     const juce::SpinLock::ScopedLockType lock(pad.lock);
     info.loaded = (pad.instrument != nullptr);
     info.bypassed = pad.instrumentBypassed;
+    info.isBuiltIn = (pad.instrumentId == kArpexBuiltInId);
     info.name = pad.instrumentName;
     info.pluginId = pad.instrumentId;
     return info;
+}
+
+juce::var PadPluginHost::exportPadArpexState(std::size_t padIndex) const
+{
+    if (padIndex >= rokaj::dsp::kTotalPads)
+        return {};
+
+    std::shared_ptr<juce::AudioPluginInstance> instance;
+    {
+        auto& pad = const_cast<PadRackRuntime&>(pads_[padIndex]);
+        const juce::SpinLock::ScopedLockType lock(pad.lock);
+        instance = pad.instrument;
+    }
+
+    if (auto* arpex = dynamic_cast<ArpexAudioPlugin*>(instance.get()))
+        return arpex->toJsonVar();
+
+    return {};
+}
+
+bool PadPluginHost::restorePadArpexState(std::size_t padIndex, const juce::var& state)
+{
+    if (padIndex >= rokaj::dsp::kTotalPads || state.isVoid() || state.isUndefined())
+        return false;
+
+    if (!loadBuiltInArpexToPad(padIndex, 0))
+        return false;
+
+    std::shared_ptr<juce::AudioPluginInstance> instance;
+    {
+        auto& pad = pads_[padIndex];
+        const juce::SpinLock::ScopedLockType lock(pad.lock);
+        instance = pad.instrument;
+    }
+
+    if (auto* arpex = dynamic_cast<ArpexAudioPlugin*>(instance.get()))
+        return arpex->fromJsonVar(state);
+
+    return false;
 }
 
 void PadPluginHost::swapPads(std::size_t padA, std::size_t padB)

@@ -459,6 +459,9 @@ bool AudioFileIO::saveProjectFile(const juce::File& file, const ProjectSnapshot&
             }
         }
 
+        if (!snapshot.padArpexStates[i].isVoid() && !snapshot.padArpexStates[i].isUndefined())
+            padObj->setProperty("arpexState", snapshot.padArpexStates[i]);
+
         padsArray.add(juce::var(padObj.release()));
     }
     root->setProperty("pads", padsArray);
@@ -635,6 +638,9 @@ bool AudioFileIO::loadProjectFile(const juce::File& file, ProjectSnapshot& outSn
                     }
                 }
             }
+
+            if (obj->hasProperty("arpexState"))
+                outSnapshot.padArpexStates[static_cast<std::size_t>(idx)] = obj->getProperty("arpexState");
         }
     }
 

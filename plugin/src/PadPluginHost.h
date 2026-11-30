@@ -37,6 +37,7 @@ struct PadInstrumentInfo
 {
     bool loaded = false;
     bool bypassed = false;
+    bool isBuiltIn = false;
     juce::String name;
     juce::String pluginId;
 };
@@ -80,12 +81,15 @@ public:
     [[nodiscard]] FxSlotInfo getFxSlotInfo(std::size_t padIndex, std::size_t slotIndex) const;
     [[nodiscard]] int findFirstEmptyFxSlot(std::size_t padIndex) const;
 
-    // Per-Pad VST3 Instrument Slot (Slot 1) API (message thread)
+    // Per-Pad Instrument Slot (Slot 1: Built-In Arpex Synth or VST3 Instrument) API (message thread)
+    bool loadBuiltInArpexToPad(std::size_t padIndex, std::size_t initialPresetIndex = 0);
     bool loadVst3InstrumentToPad(std::size_t padIndex, const juce::PluginDescription& desc, juce::String& outError);
     void setPadInstrumentBypassed(std::size_t padIndex, bool bypassed);
     void clearPadInstrument(std::size_t padIndex);
     void openPadInstrumentEditor(std::size_t padIndex);
     [[nodiscard]] PadInstrumentInfo getPadInstrumentInfo(std::size_t padIndex) const;
+    [[nodiscard]] juce::var exportPadArpexState(std::size_t padIndex) const;
+    bool restorePadArpexState(std::size_t padIndex, const juce::var& state);
 
     // Swap all FX slots & instrument when two pads are swapped
     void swapPads(std::size_t padA, std::size_t padB);

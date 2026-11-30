@@ -12,10 +12,11 @@ namespace rokaj::ui
 
 namespace drag
 {
-inline constexpr const char* kSamplePrefix    = "rokaj_sample|";
-inline constexpr const char* kBuiltInFxPrefix = "rokaj_builtinfx|";
-inline constexpr const char* kVstFxPrefix     = "rokaj_vstfx|";
-inline constexpr const char* kVstInstPrefix   = "rokaj_vstinst|";
+inline constexpr const char* kSamplePrefix      = "rokaj_sample|";
+inline constexpr const char* kBuiltInFxPrefix   = "rokaj_builtinfx|";
+inline constexpr const char* kBuiltInInstPrefix = "rokaj_builtininst|";
+inline constexpr const char* kVstFxPrefix       = "rokaj_vstfx|";
+inline constexpr const char* kVstInstPrefix     = "rokaj_vstinst|";
 } // namespace drag
 
 class FilePluginBrowserComponent final : public juce::Component,
@@ -53,8 +54,9 @@ private:
         Directory = 0,
         Sample = 1,
         BuiltInFx = 2,
-        VstEffect = 3,
-        VstInstrument = 4
+        BuiltInInstrument = 3,
+        VstEffect = 4,
+        VstInstrument = 5
     };
 
     struct BrowserEntry

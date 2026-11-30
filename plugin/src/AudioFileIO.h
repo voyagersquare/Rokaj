@@ -26,6 +26,7 @@ struct ProjectSnapshot
 
     std::array<rokaj::dsp::SampleBufferPtr, rokaj::dsp::kTotalPads> padSamples {};
     std::array<rokaj::dsp::PadSettings, rokaj::dsp::kTotalPads> padSettings {};
+    std::array<juce::var, rokaj::dsp::kTotalPads> padArpexStates {};
     std::array<rokaj::dsp::Pattern, rokaj::dsp::kNumPatterns> patterns {};
     rokaj::dsp::PerformFxParams fxParams {};
     rokaj::dsp::SendBusParams sendBusParams {};

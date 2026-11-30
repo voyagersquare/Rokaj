@@ -25,9 +25,14 @@ Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala
   - Master **Ping-Pong Delay Bus** (BPM sync `1/4, 1/8D, 1/8, 1/16`, Feedback, Return) i **Stereo Reverb Bus** (Decay, Return).
 - **PERFORM — Live Performance FX**
   - 5 vertikalnih fadera s **`HOLD`** / **`LATCH`** načinom: **DJ Filter** (LPF ↔ HPF + Res), **Stutter / Beat Repeat**, **Lo-Fi Crush**, **Reverb** i **Tape Stop** (Vinyl Brake) + **Resample Live**.
+- **ARPEX — Ugrađeni Arpeggio Lead Synth (Nexus-Style)**
+  - Ugrađeni polifoni/mono sintisajzer koji se učitava direktno u **Slot 1 (`INST`)** bilo kojeg pada (putem `VST / FX` browsera, desnog klika na pad ili iz Piano Rolla — bez potrebe za vanjskim VST3 pluginom).
+  - **24 tvornička preseta** (**EDM / Trance / Eurodance**: Supersaw, Pluck, Acid 303, Big Room, Hoover + **Trap / Hip-Hop / Pop**: Dark Pluck, Midnight Bell, Detuned Keys, 808 Glide, Crystal Bells) + **10 gotovih Arp patterna**.
+  - **Napredni 16/32-step Arpeggiator**: `Up / Down / Up-Down / Down-Up / As Played / Random / Chord Gate`, BPM sync (`1/4`–`1/32` + dotted/triplets), `1–4` oktave, `Swing`, `Latch/Hold`, `Retrigger` te per-step uređivanje: **Active**, **Velocity**, **Gate**, **Octave (`-2..+2`)**, **Semitone (`-12..+12`)**, **Tie (Legato)** i **Slide (Glide)**.
+  - **Synth & Master FX**: 2 sloja PolyBLEP/FM oscilatora (do 7 stereo unison glasova), Sub, Noise, 24dB/12dB rezonantni SVF filter s Driveom, Amp & Filter ADSR, Stereo Chorus, BPM Ping-Pong Delay, Hall Reverb, Bass/Air EQ + ugrađena 2-oktavna audition tipkovnica i gumbi za akorde (`Am`, `Cm`, `Fm`, `C Maj`, `G5`).
 - **Projekti i Export**
-  - Samostalni `.rokaj` projekti (ZIP s `project.json` v2 + ugrađenim 24-bit WAV samplovima).
-  - 24-bit WAV export aktivnog patterna, cijelog **Song Chaina** ili odabranog pada.
+  - Samostalni `.rokaj` projekti (ZIP s `project.json` v2 + ugrađenim 24-bit WAV samplovima i spremljenim **Arpex** synth presetima).
+  - 24-bit WAV / MP3 export aktivnog patterna, cijelog **Song Chaina** ili odabranog pada.
 
 - **Prečaci na tipkovnici**
 

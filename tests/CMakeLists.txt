@@ -1,5 +1,6 @@
 add_executable(rokaj_dsp_tests
     src/SamplerDspTests.cpp
+    src/ArpexDspTests.cpp
 )
 
 target_link_libraries(rokaj_dsp_tests

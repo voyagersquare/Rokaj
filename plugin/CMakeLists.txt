@@ -22,6 +22,8 @@ target_sources(Rokaj
     PRIVATE
         src/AudioFileIO.h
         src/AudioFileIO.cpp
+        src/ArpexAudioPlugin.h
+        src/ArpexAudioPlugin.cpp
         src/FavoritesManager.h
         src/FavoritesManager.cpp
         src/PadPluginHost.h
@@ -31,6 +33,8 @@ target_sources(Rokaj
         src/PluginEditor.h
         src/PluginEditor.cpp
         src/ui/RokajLookAndFeel.h
+        src/ui/ArpexEditorComponent.h
+        src/ui/ArpexEditorComponent.cpp
         src/ui/ExportDialogComponent.h
         src/ui/ExportDialogComponent.cpp
         src/ui/FilePluginBrowserComponent.h

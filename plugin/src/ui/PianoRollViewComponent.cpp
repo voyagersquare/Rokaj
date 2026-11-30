@@ -189,6 +189,8 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
         }
 
         juce::PopupMenu menu;
+        menu.addItem(1000, "Load Built-In Synth: Arpex (Arp Lead)");
+        menu.addSeparator();
         if (insts.isEmpty())
         {
             menu.addItem(999, "No VST3 Instruments scanned (use Browser -> VST/FX -> Scan)", false, false);
@@ -202,6 +204,16 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
         menu.showMenuAsync(
             juce::PopupMenu::Options {}.withTargetComponent(&showVstInstBtn_),
             [this, pad, insts](int choice) {
+                if (choice == 1000)
+                {
+                    if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+                    {
+                        processor_.getPluginHost().openPadInstrumentEditor(pad);
+                        syncFromProcessor();
+                        if (onPatternModified) onPatternModified();
+                    }
+                    return;
+                }
                 if (choice >= 1 && (choice - 1) < insts.size())
                 {
                     juce::String err;
@@ -613,7 +625,7 @@ void PianoRollViewComponent::syncFromProcessor()
         const auto inst = processor_.getPluginHost().getPadInstrumentInfo(padIdx);
         juce::String label = juce::String::charToString(static_cast<juce::juce_wchar>(bankChar)) + juce::String(static_cast<int>(local + 1));
         if (inst.loaded)
-            label += " [VSTi] " + inst.name;
+            label += (inst.isBuiltIn ? " [SYNTH] " : " [VSTi] ") + inst.name;
         else if (sample && !sample->empty())
             label += " " + juce::String(sample->name);
         else
@@ -625,8 +637,8 @@ void PianoRollViewComponent::syncFromProcessor()
     const auto activeInst = processor_.getPluginHost().getPadInstrumentInfo(selPad);
     showVstInstBtn_.setHasInstrument(activeInst.loaded);
     showVstInstBtn_.setTooltip(activeInst.loaded
-        ? ("Show VST3 Instrument GUI: " + activeInst.name)
-        : "Load VST3 Instrument on active pad");
+        ? ((activeInst.isBuiltIn ? "Show Synth GUI: " : "Show VST3 Instrument GUI: ") + activeInst.name)
+        : "Load Arpex Synth or VST3 Instrument on active pad");
 
     undoButton_.setEnabled(processor_.canUndo());
     redoButton_.setEnabled(processor_.canRedo());

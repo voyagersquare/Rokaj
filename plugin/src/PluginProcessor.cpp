@@ -1221,6 +1221,8 @@ bool RokajAudioProcessor::saveProject(const juce::File& file) const
     snap.songChain = uiSongChain_;
     snap.padSamples = uiPadSamples_;
     snap.padSettings = uiPadSettings_;
+    for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
+        snap.padArpexStates[i] = pluginHost_.exportPadArpexState(i);
     snap.patterns = uiPatterns_;
     snap.fxParams = uiFxParams_;
     snap.sendBusParams = uiSendBusParams_;
@@ -1247,6 +1249,10 @@ bool RokajAudioProcessor::loadProject(const juce::File& file)
     {
         updatePadSettings(i, uiPadSettings_[i]);
         syncSampleToEngine(i);
+        if (!snap.padArpexStates[i].isVoid() && !snap.padArpexStates[i].isUndefined())
+            (void) pluginHost_.restorePadArpexState(i, snap.padArpexStates[i]);
+        else if (pluginHost_.getPadInstrumentInfo(i).isBuiltIn)
+            pluginHost_.clearPadInstrument(i);
     }
     for (std::size_t p = 0; p < rokaj::dsp::kNumPatterns; ++p)
         syncPatternToEngine(p);

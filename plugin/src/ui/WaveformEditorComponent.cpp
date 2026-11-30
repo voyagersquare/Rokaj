@@ -1,6 +1,7 @@
 #include "WaveformEditorComponent.h"
 #include "FilePluginBrowserComponent.h"
 #include "RokajLookAndFeel.h"
+#include "rokaj/dsp/ArpexPresets.h"
 
 #include <algorithm>
 #include <array>
@@ -333,6 +334,20 @@ void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce:
         menu.addSeparator();
     }
 
+    // Built-In Arpex Synth (Nexus-style Arpeggio Lead Synth)
+    menu.addItem(100, "Load Built-In Synth: Arpex (Arp Lead)");
+    {
+        juce::PopupMenu arpexPresetMenu;
+        const auto& presets = rokaj::dsp::getArpexFactoryPresets();
+        for (std::size_t i = 0; i < presets.size() && i < 64; ++i)
+        {
+            const juce::String tag = (presets[i].category.find("EDM") != std::string::npos) ? "[EDM] " : "[TRAP] ";
+            arpexPresetMenu.addItem(101 + static_cast<int>(i), tag + juce::String(presets[i].presetName));
+        }
+        menu.addSubMenu("Load Arpex Preset", arpexPresetMenu);
+    }
+    menu.addSeparator();
+
     const auto known = host.getKnownPlugins();
     juce::Array<juce::PluginDescription> vstInstruments;
     for (const auto& d : known)
@@ -374,6 +389,26 @@ void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce:
                 h.clearPadInstrument(padIndex);
                 syncFromSelectedPad();
                 if (onPadModified) onPadModified();
+                return;
+            }
+            if (choice == 100)
+            {
+                if (h.loadBuiltInArpexToPad(padIndex, 0))
+                {
+                    h.openPadInstrumentEditor(padIndex);
+                    syncFromSelectedPad();
+                    if (onPadModified) onPadModified();
+                }
+                return;
+            }
+            if (choice >= 101 && choice < 101 + static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount()))
+            {
+                if (h.loadBuiltInArpexToPad(padIndex, static_cast<std::size_t>(choice - 101)))
+                {
+                    h.openPadInstrumentEditor(padIndex);
+                    syncFromSelectedPad();
+                    if (onPadModified) onPadModified();
+                }
                 return;
             }
             if (choice >= 200 && (choice - 200) < vstInstruments.size())
@@ -716,18 +751,19 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
     }
     else if (instInfo.loaded)
     {
-        g.setColour(juce::Colour(0xffc084fc));
+        const juce::Colour bannerCol = instInfo.isBuiltIn ? juce::Colour(0xff38bdf8) : juce::Colour(0xffc084fc);
+        g.setColour(bannerCol);
         g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
-        g.drawText("VST3 Instrument: " + instInfo.name, wf.withTrimmedBottom(20.0f), juce::Justification::centred);
+        g.drawText((instInfo.isBuiltIn ? "Built-In Synth: " : "VST3 Instrument: ") + instInfo.name, wf.withTrimmedBottom(20.0f), juce::Justification::centred);
         g.setColour(colours::textMuted);
         g.setFont(juce::Font(juce::FontOptions(11.0f)));
-        g.drawText("Click here to open plugin GUI · Play pad or piano keys", wf.withTrimmedTop(24.0f), juce::Justification::centred);
+        g.drawText("Click here to open synth / plugin GUI · Play pad or piano keys", wf.withTrimmedTop(24.0f), juce::Justification::centred);
     }
     else
     {
         g.setColour(colours::textMuted.withAlpha(0.7f));
         g.setFont(juce::Font(juce::FontOptions(12.0f)));
-        g.drawText("Drag sample or VST3 instrument from browser, or click Load", wf, juce::Justification::centred);
+        g.drawText("Drag sample, Arpex synth, or VST3 instrument here, or click Load", wf, juce::Justification::centred);
     }
 
     g.setColour(dragHoverWaveform_ ? colours::accentBright : colours::border);
@@ -797,11 +833,12 @@ void WaveformEditorComponent::paint(juce::Graphics& g)
             if (occupied)
             {
                 const juce::Rectangle<float> badgeR(slotR.getRight() - kBadgeW - 3.0f, slotR.getY() + 2.0f, kBadgeW, std::max(10.0f, slotR.getHeight() - 4.0f));
-                g.setColour(instAccent.withAlpha(bypassed ? 0.12f : 0.24f));
+                const juce::Colour bCol = instInfo.isBuiltIn ? juce::Colour(0xff38bdf8) : instAccent;
+                g.setColour(bCol.withAlpha(bypassed ? 0.12f : 0.24f));
                 g.fillRoundedRectangle(badgeR, 2.0f);
-                g.setColour(bypassed ? colours::textMuted : instAccent.brighter(0.15f));
+                g.setColour(bypassed ? colours::textMuted : bCol.brighter(0.15f));
                 g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-                g.drawText("VSTi", badgeR, juce::Justification::centred);
+                g.drawText(instInfo.isBuiltIn ? "SYNTH" : "VSTi", badgeR, juce::Justification::centred);
                 textRight = badgeR.getX() - 4.0f;
             }
 
@@ -1117,6 +1154,7 @@ bool WaveformEditorComponent::isInterestedInDragSource(const SourceDetails& drag
 {
     const juce::String desc = dragSourceDetails.description.toString();
     return desc.startsWith(drag::kBuiltInFxPrefix)
+        || desc.startsWith(drag::kBuiltInInstPrefix)
         || desc.startsWith(drag::kVstFxPrefix)
         || desc.startsWith(drag::kSamplePrefix)
         || desc.startsWith(drag::kVstInstPrefix);
@@ -1136,12 +1174,12 @@ void WaveformEditorComponent::itemDragMove(const SourceDetails& dragSourceDetail
         if (newSlot < 0 && fxRackBounds_.contains(pos))
             newSlot = processor_.getPluginHost().findFirstEmptyFxSlot(processor_.getSelectedPad());
     }
-    else if (desc.startsWith(drag::kVstInstPrefix))
+    else if (desc.startsWith(drag::kVstInstPrefix) || desc.startsWith(drag::kBuiltInInstPrefix))
     {
         newInst = instSlotBounds_.contains(pos) || fxRackBounds_.contains(pos);
         newWave = waveformBounds_.contains(pos);
         if (newWave)
-            newInst = true; // Visual cue: dropping VSTi loads into Slot 1 (INST)
+            newInst = true; // Visual cue: dropping instrument loads into Slot 1 (INST)
     }
     else if (desc.startsWith(drag::kSamplePrefix))
     {
@@ -1184,6 +1222,16 @@ void WaveformEditorComponent::itemDropped(const SourceDetails& dragSourceDetails
         {
             const auto fxType = static_cast<rokaj::dsp::BuiltInFxType>(desc.fromFirstOccurrenceOf(drag::kBuiltInFxPrefix, false, false).getIntValue());
             processor_.getPluginHost().loadBuiltInFxToSlot(pad, static_cast<std::size_t>(slot), fxType, 0.6f);
+            if (onPadModified)
+                onPadModified();
+        }
+    }
+    else if (desc.startsWith(drag::kBuiltInInstPrefix))
+    {
+        if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+        {
+            processor_.getPluginHost().openPadInstrumentEditor(pad);
+            syncFromSelectedPad();
             if (onPadModified)
                 onPadModified();
         }

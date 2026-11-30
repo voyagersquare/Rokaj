@@ -458,6 +458,7 @@ bool PadGridComponent::isInterestedInDragSource(const SourceDetails& dragSourceD
 {
     const juce::String desc = dragSourceDetails.description.toString();
     return desc.startsWith(drag::kSamplePrefix)
+        || desc.startsWith(drag::kBuiltInInstPrefix)
         || desc.startsWith(drag::kVstInstPrefix)
         || desc.startsWith(drag::kBuiltInFxPrefix)
         || desc.startsWith(drag::kVstFxPrefix);
@@ -497,6 +498,12 @@ void PadGridComponent::itemDropped(const SourceDetails& dragSourceDetails)
     {
         const juce::String path = desc.fromFirstOccurrenceOf(drag::kSamplePrefix, false, false);
         changed = processor_.loadAudioFileToPad(padIdx, juce::File(path));
+    }
+    else if (desc.startsWith(drag::kBuiltInInstPrefix))
+    {
+        changed = processor_.getPluginHost().loadBuiltInArpexToPad(padIdx, 0);
+        if (changed)
+            processor_.getPluginHost().openPadInstrumentEditor(padIdx);
     }
     else if (desc.startsWith(drag::kVstInstPrefix))
     {
@@ -582,11 +589,12 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
     }
 
     menu.addItem(1, "Load Audio File (WAV/MP3/FLAC)...");
+    menu.addItem(9, "Load Built-In Synth: Arpex (Arp Lead)");
     if (instInfo.loaded)
     {
         menu.addSeparator();
-        menu.addItem(7, "Open VST3 Instrument GUI (" + instInfo.name + ")");
-        menu.addItem(8, "Unload VST3 Instrument");
+        menu.addItem(7, "Open Instrument GUI (" + instInfo.name + ")");
+        menu.addItem(8, "Unload Instrument");
     }
     menu.addSeparator();
     menu.addItem(2, "Record Mic / Input to Pad");
@@ -658,6 +666,15 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
                 if (onSamplesChanged)
                     onSamplesChanged();
                 repaint();
+                break;
+            case 9:
+                if (processor_.getPluginHost().loadBuiltInArpexToPad(padIndex, 0))
+                {
+                    processor_.getPluginHost().openPadInstrumentEditor(padIndex);
+                    if (onSamplesChanged)
+                        onSamplesChanged();
+                    repaint();
+                }
                 break;
             case 20:
             {

@@ -6,6 +6,8 @@ add_library(rokaj_dsp STATIC
     src/PatternSequencer.cpp
     src/PerformFx.cpp
     src/RokajEngine.cpp
+    src/ArpexPresets.cpp
+    src/ArpexEngine.cpp
     include/rokaj/dsp/Types.h
     include/rokaj/dsp/SpscQueue.h
     include/rokaj/dsp/SmoothedValue.h
@@ -16,6 +18,9 @@ add_library(rokaj_dsp STATIC
     include/rokaj/dsp/PatternSequencer.h
     include/rokaj/dsp/PerformFx.h
     include/rokaj/dsp/RokajEngine.h
+    include/rokaj/dsp/ArpexTypes.h
+    include/rokaj/dsp/ArpexPresets.h
+    include/rokaj/dsp/ArpexEngine.h
 )
 
 add_library(rokaj::dsp ALIAS rokaj_dsp)

@@ -1,4 +1,5 @@
 #include "FilePluginBrowserComponent.h"
+#include "../ArpexAudioPlugin.h"
 #include "RokajLookAndFeel.h"
 
 #include <algorithm>
@@ -185,11 +186,12 @@ rokaj::io::FavoriteKind FilePluginBrowserComponent::toFavoriteKind(EntryKind kin
 {
     switch (kind)
     {
-        case EntryKind::Directory:     return rokaj::io::FavoriteKind::SampleFolder;
-        case EntryKind::Sample:        return rokaj::io::FavoriteKind::Sample;
-        case EntryKind::BuiltInFx:     return rokaj::io::FavoriteKind::BuiltInFx;
-        case EntryKind::VstEffect:     return rokaj::io::FavoriteKind::VstEffect;
-        case EntryKind::VstInstrument: return rokaj::io::FavoriteKind::VstInstrument;
+        case EntryKind::Directory:         return rokaj::io::FavoriteKind::SampleFolder;
+        case EntryKind::Sample:            return rokaj::io::FavoriteKind::Sample;
+        case EntryKind::BuiltInFx:         return rokaj::io::FavoriteKind::BuiltInFx;
+        case EntryKind::BuiltInInstrument: return rokaj::io::FavoriteKind::BuiltInInstrument;
+        case EntryKind::VstEffect:         return rokaj::io::FavoriteKind::VstEffect;
+        case EntryKind::VstInstrument:     return rokaj::io::FavoriteKind::VstInstrument;
     }
     return rokaj::io::FavoriteKind::Sample;
 }
@@ -311,6 +313,25 @@ void FilePluginBrowserComponent::rebuildEntries()
     {
         auto& host = processor_.getPluginHost();
 
+        // 0. Always show built-in Rokaj Arpex Synth when All or Instruments filter is active
+        if (pluginFilter_ == PluginFilter::All || pluginFilter_ == PluginFilter::Instruments)
+        {
+            const juce::String synthName(rokaj::host::kArpexBuiltInName);
+            const juce::String synthId(rokaj::host::kArpexBuiltInId);
+            if (query.isEmpty()
+                || synthName.toLowerCase().contains(query)
+                || juce::String("rokaj built-in synth arpeggiator lead nexus").contains(query))
+            {
+                entries_.push_back(BrowserEntry {
+                    .kind = EntryKind::BuiltInInstrument,
+                    .id = synthId,
+                    .displayName = synthName,
+                    .subtitle = "Rokaj Synth",
+                    .isFavorite = favs.isFavorite(rokaj::io::FavoriteKind::BuiltInInstrument, synthId)
+                });
+            }
+        }
+
         // 1. Always show built-in Rokaj drag-and-drop FX when All or Effects filter is active
         if (pluginFilter_ == PluginFilter::All || pluginFilter_ == PluginFilter::Effects)
         {
@@ -376,7 +397,7 @@ void FilePluginBrowserComponent::rebuildEntries()
         else if (scanTxt.isNotEmpty())
             statusLabel_.setText(scanTxt, juce::dontSendNotification);
         else
-            statusLabel_.setText("6 Built-In | " + juce::String(plugins.size()) + " VST3 (click Scan)", juce::dontSendNotification);
+            statusLabel_.setText("Arpex Synth + 6 FX | " + juce::String(plugins.size()) + " VST3", juce::dontSendNotification);
     }
     else // BrowserTab::FavoritePlugins
     {
@@ -392,11 +413,12 @@ void FilePluginBrowserComponent::rebuildEntries()
             EntryKind kind = EntryKind::VstEffect;
             switch (item.kind)
             {
-                case rokaj::io::FavoriteKind::BuiltInFx:     kind = EntryKind::BuiltInFx; break;
-                case rokaj::io::FavoriteKind::VstEffect:     kind = EntryKind::VstEffect; break;
-                case rokaj::io::FavoriteKind::VstInstrument: kind = EntryKind::VstInstrument; break;
+                case rokaj::io::FavoriteKind::BuiltInFx:         kind = EntryKind::BuiltInFx; break;
+                case rokaj::io::FavoriteKind::BuiltInInstrument: kind = EntryKind::BuiltInInstrument; break;
+                case rokaj::io::FavoriteKind::VstEffect:         kind = EntryKind::VstEffect; break;
+                case rokaj::io::FavoriteKind::VstInstrument:     kind = EntryKind::VstInstrument; break;
                 case rokaj::io::FavoriteKind::Sample:
-                case rokaj::io::FavoriteKind::SampleFolder:  continue;
+                case rokaj::io::FavoriteKind::SampleFolder:      continue;
             }
 
             entries_.push_back(BrowserEntry {
@@ -466,6 +488,10 @@ void FilePluginBrowserComponent::paintListBoxItem(
         case EntryKind::BuiltInFx:
             tag = "FX";
             tagCol = colours::accentCyan;
+            break;
+        case EntryKind::BuiltInInstrument:
+            tag = "SYNTH";
+            tagCol = juce::Colour(0xff38bdf8);
             break;
         case EntryKind::VstEffect:
             tag = "VST3";
@@ -551,6 +577,15 @@ void FilePluginBrowserComponent::listBoxItemDoubleClicked(int row, const juce::M
             break;
         }
 
+        case EntryKind::BuiltInInstrument:
+            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+            {
+                processor_.getPluginHost().openPadInstrumentEditor(pad);
+                if (onDataChanged)
+                    onDataChanged();
+            }
+            break;
+
         case EntryKind::VstInstrument:
             loadVstInstrumentEntry(entry, pad);
             break;
@@ -569,11 +604,12 @@ juce::var FilePluginBrowserComponent::getDragSourceDescription(const juce::Spars
     const auto& entry = entries_[static_cast<std::size_t>(row)];
     switch (entry.kind)
     {
-        case EntryKind::Directory:     return {};
-        case EntryKind::Sample:        return juce::String(drag::kSamplePrefix) + entry.id;
-        case EntryKind::BuiltInFx:     return juce::String(drag::kBuiltInFxPrefix) + entry.id;
-        case EntryKind::VstEffect:     return juce::String(drag::kVstFxPrefix) + entry.id;
-        case EntryKind::VstInstrument: return juce::String(drag::kVstInstPrefix) + entry.id;
+        case EntryKind::Directory:         return {};
+        case EntryKind::Sample:            return juce::String(drag::kSamplePrefix) + entry.id;
+        case EntryKind::BuiltInFx:         return juce::String(drag::kBuiltInFxPrefix) + entry.id;
+        case EntryKind::BuiltInInstrument: return juce::String(drag::kBuiltInInstPrefix) + entry.id;
+        case EntryKind::VstEffect:         return juce::String(drag::kVstFxPrefix) + entry.id;
+        case EntryKind::VstInstrument:     return juce::String(drag::kVstInstPrefix) + entry.id;
     }
     return {};
 }
@@ -680,6 +716,10 @@ void FilePluginBrowserComponent::showEntryContextMenu(const BrowserEntry& entry)
         for (int s = 0; s < static_cast<int>(rokaj::dsp::kFxSlotsPerPad); ++s)
             menu.addItem(30 + s, "Insert in Pad FX Slot " + juce::String(s + 1));
     }
+    else if (entry.kind == EntryKind::BuiltInInstrument)
+    {
+        menu.addItem(41, "Load Arpex Synth to Slot 1 (INST) & Open GUI");
+    }
     else if (entry.kind == EntryKind::VstInstrument)
     {
         menu.addItem(40, "Load VST3 Instrument to Slot 1 (INST)");
@@ -716,6 +756,16 @@ void FilePluginBrowserComponent::showEntryContextMenu(const BrowserEntry& entry)
         if (choice == 40)
         {
             loadVstInstrumentEntry(entry, pad);
+            return;
+        }
+        if (choice == 41)
+        {
+            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+            {
+                processor_.getPluginHost().openPadInstrumentEditor(pad);
+                if (onDataChanged)
+                    onDataChanged();
+            }
         }
     });
 }
