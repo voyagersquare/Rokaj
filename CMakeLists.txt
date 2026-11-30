@@ -48,7 +48,7 @@ add_library(shine_mp3 STATIC
 )
 target_include_directories(shine_mp3 PUBLIC "${shine_SOURCE_DIR}/src/lib")
 if(MSVC)
-    target_compile_options(shine_mp3 PRIVATE /w)
+    target_compile_options(shine_mp3 PRIVATE /w "/FI${CMAKE_CURRENT_SOURCE_DIR}/cmake/shine_msvc_compat.h")
 else()
     target_compile_options(shine_mp3 PRIVATE -w)
 endif()
