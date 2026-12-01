@@ -90,8 +90,13 @@ void collectVst3Candidates(
 class PadPluginHost::PluginEditorWindow final : public juce::DocumentWindow
 {
 public:
-    PluginEditorWindow(const juce::String& title, juce::AudioProcessorEditor* editor, std::function<void()> onClose)
+    PluginEditorWindow(
+        const juce::String& title,
+        std::shared_ptr<juce::AudioPluginInstance> instance,
+        juce::AudioProcessorEditor* editor,
+        std::function<void()> onClose)
         : DocumentWindow(title, juce::Colour(0xff18202a), DocumentWindow::closeButton)
+        , instance_(std::move(instance))
         , onClose_(std::move(onClose))
     {
         setUsingNativeTitleBar(true);
@@ -102,6 +107,16 @@ public:
         setVisible(true);
     }
 
+    ~PluginEditorWindow() override
+    {
+        if (auto* ed = dynamic_cast<juce::AudioProcessorEditor*>(getContentComponent()))
+        {
+            if (instance_)
+                instance_->editorBeingDeleted(ed);
+        }
+        clearContentComponent();
+    }
+
     void closeButtonPressed() override
     {
         setVisible(false);
@@ -110,6 +125,7 @@ public:
     }
 
 private:
+    std::shared_ptr<juce::AudioPluginInstance> instance_;
     std::function<void()> onClose_;
 };
 
@@ -670,13 +686,17 @@ bool PadPluginHost::handlePluginWindowVirtualKey(unsigned int vkCode, bool isKey
     if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 || (GetKeyState(VK_MENU) & 0x8000) != 0)
         return false;
 
-    // Spacebar toggles Play/Stop while tweaking VST3 settings
+    // Spacebar toggles Play/Stop while tweaking VST3/Synth settings
     if (vkCode == VK_SPACE)
     {
         if (!isKeyUp && !wasDown && onPluginWindowPlayToggle)
             onPluginWindowPlayToggle();
         return true;
     }
+
+    // When Piano Roll Musical Typing Keyboard is active, forward musical keys chromatically instead of pad hits
+    if (onPluginWindowTypingKey && onPluginWindowTypingKey(vkCode, isKeyUp, wasDown))
+        return true;
 
     // Forward all 16 pad trigger shortcuts (1-4, Q-R, A-F, Z-V) without stealing focus from the VST3 GUI
     for (std::size_t i = 0; i < kPadVirtualKeys.size(); ++i)
@@ -739,17 +759,28 @@ void PadPluginHost::openEditorWindowForInstance(
         }
     }
 
-    juce::AudioProcessorEditor* ed = instance->createEditorIfNeeded();
+    // Defensive cleanup in case an editor pointer was ever orphaned before this window opened
+    if (auto* stale = instance->getActiveEditor())
+        instance->editorBeingDeleted(stale);
+
+    juce::AudioProcessorEditor* ed = instance->createEditorAndMakeActive();
     if (ed == nullptr)
         ed = new juce::GenericAudioProcessorEditor(*instance);
 
     std::weak_ptr<bool> weakAlive = aliveToken_;
-    auto win = std::make_unique<PluginEditorWindow>(title, ed, [this, key, weakAlive] {
+    auto win = std::make_unique<PluginEditorWindow>(title, instance, ed, [this, key, weakAlive] {
         juce::MessageManager::callAsync([this, key, weakAlive] {
             if (auto token = weakAlive.lock())
             {
                 if (*token)
+                {
+                    for (const auto& e : editorWindows_)
+                    {
+                        if (e.key == key && e.window && e.window->isVisible())
+                            return; // Window was re-opened before async close ran
+                    }
                     closeEditorWindowForKey(key);
+                }
             }
         });
     });

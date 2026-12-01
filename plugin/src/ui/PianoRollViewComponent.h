@@ -34,6 +34,7 @@ public:
     void setTypingKeyboardEnabled(bool enabled);
     [[nodiscard]] bool isTypingKeyboardEnabled() const noexcept { return typingKeyboardEnabled_; }
     bool handleTypingKeyPressed(const juce::KeyPress& key);
+    bool handleTypingVirtualKey(unsigned int vkCode, bool isKeyUp, bool wasDown);
     bool handleTypingKeyStateChanged();
     void releaseAllTypingKeys();
 
@@ -62,7 +63,10 @@ private:
     struct HeldTypingKey
     {
         int keyCode = 0;
+        juce::juce_wchar textChar = 0;
+        unsigned int winVkCode = 0;
         int midiNote = 60;
+        std::size_t padIndex = 0;
     };
 
     void scrollBarMoved(juce::ScrollBar* scrollBar, double newRangeStart) override;
@@ -80,9 +84,14 @@ private:
     [[nodiscard]] static juce::String midiNoteName(int midiNote);
     [[nodiscard]] static bool isBlackKey(int midiNote) noexcept;
     [[nodiscard]] static int typingKeyToSemitoneOffset(const juce::KeyPress& key) noexcept;
+    [[nodiscard]] static int typingVirtualKeyToSemitoneOffset(unsigned int vkCode) noexcept;
+    [[nodiscard]] static bool isHeldTypingKeyStillDown(const HeldTypingKey& held) noexcept;
     [[nodiscard]] juce::String getTypingKeyLabelForMidi(int midiNote) const;
     [[nodiscard]] bool isMidiNoteHeldByTyping(int midiNote) const noexcept;
     void updateTypingKeyboardButtonText();
+    void ensureTypingOctaveVisible();
+    void triggerTypingNoteOn(std::size_t padIndex, int midiNote, float velocity);
+    void triggerTypingNoteOff(std::size_t padIndex, int midiNote);
 
     // Coordinate mapping
     [[nodiscard]] double getTotalBeats() const noexcept;
@@ -129,11 +138,12 @@ private:
     bool showGhostNotes_ = true;
     int snapDivisionId_ = 16;   // 4, 8, 16, 32, 12 (1/8T), 24 (1/16T), 0 (None)
 
-    // Ableton Live Typing Keyboard state (Y/X octave, C/V velocity, A..L / W..P notes)
+    // Single-Row Musical Typing Keyboard (Ableton Live / Logic / Cubase: A..L/; white, W/E/T/Y/U/O/P black, Z/X octave, C/V velocity)
     bool typingKeyboardEnabled_ = true;
-    int typingBaseOctave_ = 3;          // Base octave: 1=C1 (MIDI 24) .. 6=C6 (MIDI 84); default C3/C4 playable range (3 -> C3=MIDI 48, 4 -> C4=MIDI 60)
+    int typingBaseOctave_ = 3;          // Base octave: 1=C1 (MIDI 24) .. 6=C6 (MIDI 84); default C3 (MIDI 48)
     float typingVelocity_ = 0.88f;      // [0.20, 1.0]
     std::vector<HeldTypingKey> heldTypingKeys_;
+    std::size_t lastSyncedPadIndex_ = 0;
 
     // Drag / hover interaction state
     DragMode dragMode_ = DragMode::None;

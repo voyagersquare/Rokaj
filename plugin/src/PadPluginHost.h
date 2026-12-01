@@ -68,6 +68,7 @@ public:
 
     std::function<void()> onPluginListChanged;
     std::function<void(std::size_t localPadIndex, bool isKeyDown)> onPluginWindowPadKey;
+    std::function<bool(unsigned int vkCode, bool isKeyUp, bool wasDown)> onPluginWindowTypingKey;
     std::function<void()> onPluginWindowPlayToggle;
     bool handlePluginWindowVirtualKey(unsigned int vkCode, bool isKeyUp, bool wasDown);
 

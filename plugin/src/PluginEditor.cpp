@@ -395,6 +395,24 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     addChildComponent(mixerView_);
     addChildComponent(performView_);
 
+    // Prevent transport/tab/rack buttons from stealing keyboard focus from Musical Typing
+    const std::array<juce::Component*, 14> noFocusComps {
+        &sampleTabBtn_, &sequenceTabBtn_, &pianoRollTabBtn_, &mixerTabBtn_, &performTabBtn_,
+        &swapModeButton_, &rackSoloBtn_, &rackMuteBtn_, &rackLoadBtn_,
+        &playButton_, &transportLoopButton_, &seqRecButton_, &metroButton_, &chromaticToggle_
+    };
+    for (auto* c : noFocusComps)
+        c->setWantsKeyboardFocus(false);
+    for (auto& b : bankButtons_)
+        b.setWantsKeyboardFocus(false);
+
+    // Forward computer-keyboard musical notes from floating Arpex/VSTi windows while Piano Roll is open
+    processor_.getPluginHost().onPluginWindowTypingKey = [this](unsigned int vkCode, bool isKeyUp, bool wasDown) {
+        if (activeTab_ == TabMode::PianoRoll && pianoRollView_.isTypingKeyboardEnabled())
+            return pianoRollView_.handleTypingVirtualKey(vkCode, isKeyUp, wasDown);
+        return false;
+    };
+
     setResizable(true, true);
     setResizeLimits(1240, 760, 4096, 2560);
     int initW = 1630;
@@ -415,6 +433,7 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
 RokajAudioProcessorEditor::~RokajAudioProcessorEditor()
 {
     stopTimer();
+    processor_.getPluginHost().onPluginWindowTypingKey = nullptr;
     if (exportDialogWindow_ != nullptr)
     {
         exportDialogWindow_->setLookAndFeel(nullptr);
@@ -604,6 +623,7 @@ void RokajAudioProcessorEditor::timerCallback()
 {
     processor_.collectRetiredSamples();
     processor_.pollRecordingBuffer();
+    (void) pianoRollView_.handleTypingKeyStateChanged();
 
     if (processor_.getSelectedPad() != lastSyncedPad_)
     {

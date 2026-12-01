@@ -724,7 +724,6 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     , plugin_(plugin)
 {
     setLookAndFeel(&lookAndFeel_);
-    setSize(980, 676);
 
     // --- Header controls ---
     initSawBtn_.setTooltip("Load Default Sawtooth init preset");
@@ -1079,6 +1078,7 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     addAndMakeVisible(*miniKeyboard_);
 
     syncUiFromPlugin();
+    setSize(980, 676);
     startTimerHz(30);
 }
 
@@ -1086,6 +1086,7 @@ ArpexEditorComponent::~ArpexEditorComponent()
 {
     stopTimer();
     setLookAndFeel(nullptr);
+    plugin_.editorBeingDeleted(this);
 }
 
 void ArpexEditorComponent::setupRotaryKnob(
