@@ -171,7 +171,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             const float vel = std::clamp(msg.getFloatVelocity(), 0.05f, 1.0f);
             if (chromatic)
             {
-                const int semi = std::clamp(note - 60, -24, 24);
+                const int semi = std::clamp(note - 60, -36, 36);
                 engine_.sampler().triggerPad(selPad, vel, semi, true);
                 pluginHost_.enqueuePadMidiNote(selPad, true, note, vel);
                 if (engine_.sequencer().isPlaying() && engine_.sequencer().isRecording() && !engine_.sequencer().isCountingIn())
@@ -210,7 +210,7 @@ void RokajAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             const int note = msg.getNoteNumber();
             if (chromatic)
             {
-                const int semi = std::clamp(note - 60, -24, 24);
+                const int semi = std::clamp(note - 60, -36, 36);
                 engine_.sampler().releasePad(selPad, semi);
                 pluginHost_.enqueuePadMidiNote(selPad, false, note, 0.0f);
             }

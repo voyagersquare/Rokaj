@@ -334,17 +334,31 @@ void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce:
         menu.addSeparator();
     }
 
-    // Built-In Arpex Synth (Nexus-style Arpeggio Lead Synth)
-    menu.addItem(100, "Load Built-In Synth: Arpex (Arp Lead)");
+    // Built-In Arpex Synth (Nexus-style Arpeggio Lead Synth — starts with Default Sawtooth)
+    menu.addItem(100, "Load Built-In Synth: Arpex (Default Sawtooth)");
     {
         juce::PopupMenu arpexPresetMenu;
         const auto& presets = rokaj::dsp::getArpexFactoryPresets();
-        for (std::size_t i = 0; i < presets.size() && i < 64; ++i)
+        static constexpr std::array<const char*, 7> kCats {
+            "EDM / Trance",
+            "Trap / Hip-Hop",
+            "Synthwave / 80s",
+            "House / Techno",
+            "Cinematic / Ambient",
+            "DnB / Bass",
+            "Pop / Club"
+        };
+        for (const char* cat : kCats)
         {
-            const juce::String tag = (presets[i].category.find("EDM") != std::string::npos) ? "[EDM] " : "[TRAP] ";
-            arpexPresetMenu.addItem(101 + static_cast<int>(i), tag + juce::String(presets[i].presetName));
+            juce::PopupMenu catMenu;
+            for (std::size_t i = 0; i < presets.size() && i < 98; ++i)
+            {
+                if (presets[i].category == cat)
+                    catMenu.addItem(101 + static_cast<int>(i), juce::String(presets[i].presetName));
+            }
+            arpexPresetMenu.addSubMenu(cat, catMenu);
         }
-        menu.addSubMenu("Load Arpex Preset", arpexPresetMenu);
+        menu.addSubMenu("Load Arpex Factory Preset (" + juce::String(static_cast<int>(presets.size())) + ")", arpexPresetMenu);
     }
     menu.addSeparator();
 

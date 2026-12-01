@@ -1,4 +1,5 @@
 #include "ArpexAudioPlugin.h"
+#include "FavoritesManager.h"
 #include "ui/ArpexEditorComponent.h"
 
 #include <algorithm>
@@ -138,9 +139,16 @@ void ArpexAudioPlugin::setParams(const rokaj::dsp::ArpexParams& params)
     paramsDirty_ = true;
 }
 
+void ArpexAudioPlugin::loadDefaultSawtooth()
+{
+    loadFactoryPreset(0);
+}
+
 void ArpexAudioPlugin::loadEmptyPatch()
 {
     currentProgram_ = -1;
+    currentIsUserPreset_ = false;
+    currentUserPresetFile_ = juce::File {};
     setParams(rokaj::dsp::getArpexEmptyPatch());
     enqueueUiAllNotesOff();
 }
@@ -152,6 +160,8 @@ void ArpexAudioPlugin::loadFactoryPreset(std::size_t presetIndex)
         return;
     const std::size_t idx = presetIndex % count;
     currentProgram_ = static_cast<int>(idx);
+    currentIsUserPreset_ = false;
+    currentUserPresetFile_ = juce::File {};
     auto preset = rokaj::dsp::getArpexFactoryPreset(idx);
     preset.presetLoaded = true;
     setParams(preset);
@@ -162,6 +172,100 @@ void ArpexAudioPlugin::applyArpPatternPreset(std::size_t patternIndex)
     auto p = getParamsCopy();
     p.arp = rokaj::dsp::getArpexArpPattern(patternIndex);
     setParams(p);
+}
+
+juce::File ArpexAudioPlugin::getUserPresetsDirectory()
+{
+    auto dir = rokaj::io::FavoritesManager::getAppDataDirectory().getChildFile("ArpexUserPresets");
+    if (!dir.exists())
+        (void) dir.createDirectory();
+    return dir;
+}
+
+std::vector<ArpexUserPresetInfo> ArpexAudioPlugin::listUserPresets()
+{
+    std::vector<ArpexUserPresetInfo> out;
+    const auto dir = getUserPresetsDirectory();
+    if (!dir.isDirectory())
+        return out;
+
+    for (const auto& entry : juce::RangedDirectoryIterator(dir, false, "*.json", juce::File::findFiles))
+    {
+        const auto f = entry.getFile();
+        if (!f.existsAsFile())
+            continue;
+
+        juce::String displayName = f.getFileNameWithoutExtension();
+        const auto parsed = juce::JSON::parse(f.loadFileAsString());
+        if (auto* obj = parsed.getDynamicObject())
+        {
+            const auto storedName = obj->getProperty("presetName").toString().trim();
+            if (storedName.isNotEmpty())
+                displayName = storedName;
+        }
+        out.push_back(ArpexUserPresetInfo { .name = displayName, .file = f });
+    }
+
+    std::sort(out.begin(), out.end(), [](const ArpexUserPresetInfo& a, const ArpexUserPresetInfo& b) {
+        return a.name.compareIgnoreCase(b.name) < 0;
+    });
+    return out;
+}
+
+bool ArpexAudioPlugin::saveCurrentAsUserPreset(const juce::String& presetName)
+{
+    const juce::String trimmed = presetName.trim();
+    if (trimmed.isEmpty())
+        return false;
+
+    const juce::String safeFileName = juce::File::createLegalFileName(trimmed);
+    if (safeFileName.isEmpty())
+        return false;
+
+    auto p = getParamsCopy();
+    p.presetLoaded = true;
+    p.presetName = trimmed.toStdString();
+    p.category = "User";
+    setParams(p);
+
+    const auto file = getUserPresetsDirectory().getChildFile(safeFileName + ".json");
+    const juce::String json = juce::JSON::toString(toJsonVar(), true);
+    if (!file.replaceWithText(json))
+        return false;
+
+    currentProgram_ = -1;
+    currentIsUserPreset_ = true;
+    currentUserPresetFile_ = file;
+    return true;
+}
+
+bool ArpexAudioPlugin::loadUserPreset(const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+
+    const auto parsed = juce::JSON::parse(file.loadFileAsString());
+    if (!fromJsonVar(parsed))
+        return false;
+
+    auto p = getParamsCopy();
+    p.presetLoaded = true;
+    if (p.presetName.empty())
+        p.presetName = file.getFileNameWithoutExtension().toStdString();
+    p.category = "User";
+    setParams(p);
+
+    currentProgram_ = -1;
+    currentIsUserPreset_ = true;
+    currentUserPresetFile_ = file;
+    return true;
+}
+
+bool ArpexAudioPlugin::deleteUserPreset(const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+    return file.deleteFile();
 }
 
 void ArpexAudioPlugin::enqueueUiNote(bool isNoteOn, int midiNote, float velocity) noexcept

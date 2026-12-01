@@ -27,9 +27,10 @@ Samostalni **Windows 11** audio sampler (plus VST3) inspiriran programom **Koala
   - 5 vertikalnih fadera s **`HOLD`** / **`LATCH`** načinom: **DJ Filter** (LPF ↔ HPF + Res), **Stutter / Beat Repeat**, **Lo-Fi Crush**, **Reverb** i **Tape Stop** (Vinyl Brake) + **Resample Live**.
 - **ARPEX — Ugrađeni Arpeggio Lead Synth (Nexus-Style)**
   - Ugrađeni polifoni/mono sintisajzer koji se učitava direktno u **Slot 1 (`INST`)** bilo kojeg pada (putem `VST / FX` browsera, desnog klika na pad ili iz Piano Rolla — bez potrebe za vanjskim VST3 pluginom).
-  - **24 tvornička preseta** (**EDM / Trance / Eurodance**: Supersaw, Pluck, Acid 303, Big Room, Hoover + **Trap / Hip-Hop / Pop**: Dark Pluck, Midnight Bell, Detuned Keys, 808 Glide, Crystal Bells) + **10 gotovih Arp patterna**.
+  - Pokreće se sa čistim **`Default Sawtooth`** presetom za izradu vlastitih zvukova + **64 dodatna Factory preseta** (ukupno **65 Factory preseta**: EDM/Trance, Trap/Hip-Hop, Synthwave/80s, House/Techno, Cinematic/Ambient, DnB/Bass, Pop/Club) + **10 gotovih Arp patterna**.
+  - **User Presets & Floppy Disk Save**: spremanje vlastitih preseta klikom na ikonu diskete i pregled kroz padajući izbornik podijeljen na **`Factory Presets`** i **`User Presets`**.
   - **Napredni 16/32-step Arpeggiator**: `Up / Down / Up-Down / Down-Up / As Played / Random / Chord Gate`, BPM sync (`1/4`–`1/32` + dotted/triplets), `1–4` oktave, `Swing`, `Latch/Hold`, `Retrigger` te per-step uređivanje: **Active**, **Velocity**, **Gate**, **Octave (`-2..+2`)**, **Semitone (`-12..+12`)**, **Tie (Legato)** i **Slide (Glide)**.
-  - **Synth & Master FX**: 2 sloja PolyBLEP/FM oscilatora (do 7 stereo unison glasova), Sub, Noise, 24dB/12dB rezonantni SVF filter s Driveom, Amp & Filter ADSR, Stereo Chorus, BPM Ping-Pong Delay, Hall Reverb, Bass/Air EQ + ugrađena 2-oktavna audition tipkovnica i gumbi za akorde (`Am`, `Cm`, `Fm`, `C Maj`, `G5`).
+  - **Piano Roll Typing Keyboard (Ableton Live raspored)**: automatski se uključuje pri otvaranju Piano Rolla (`A S D F G H J K L ; '` bijele tipke, `W E T Z U O P` crne tipke, `Y / X` oktave `C1–C6`, `C / V` velocity) uz automatsko sviranje putem vanjskog MIDI kontrolera.
 - **Projekti i Export**
   - Samostalni `.rokaj` projekti (ZIP s `project.json` v2 + ugrađenim 24-bit WAV samplovima i spremljenim **Arpex** synth presetima).
   - 24-bit WAV / MP3 export aktivnog patterna, cijelog **Song Chaina** ili odabranog pada.

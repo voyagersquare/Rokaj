@@ -522,12 +522,21 @@ void RokajAudioProcessorEditor::setActiveTab(TabMode mode)
     mixerView_.setVisible(isMix);
     performView_.setVisible(isPerf);
 
+    if (!isPianoRoll)
+        pianoRollView_.releaseAllTypingKeys();
+
     if (isSample)
         waveformEditor_.syncFromSelectedPad();
     else if (isSeq)
         sequencerView_.syncFromProcessor();
     else if (isPianoRoll)
+    {
+        pianoRollView_.setTypingKeyboardEnabled(true);
+        processor_.setChromaticMode(true);
+        chromaticToggle_.setToggleState(true, juce::dontSendNotification);
         pianoRollView_.syncFromProcessor();
+        grabKeyboardFocus();
+    }
     else if (isMix)
         mixerView_.syncFromProcessor();
     else if (isPerf)
@@ -1213,6 +1222,13 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
     if (key == juce::KeyPress::F4Key) { setActiveTab(TabMode::Mixer); return true; }
     if (key == juce::KeyPress::F5Key) { setActiveTab(TabMode::Perform); return true; }
 
+    // Ableton Live Typing Keyboard inside Piano Roll (takes priority over 16-pad triggers)
+    if (activeTab_ == TabMode::PianoRoll && pianoRollView_.isTypingKeyboardEnabled())
+    {
+        if (pianoRollView_.handleTypingKeyPressed(key))
+            return true;
+    }
+
     const int code = static_cast<int>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode())));
     for (std::size_t i = 0; i < kPadKeyCodes.size(); ++i)
     {
@@ -1237,6 +1253,9 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 bool RokajAudioProcessorEditor::keyStateChanged(bool)
 {
     bool handled = false;
+    if (pianoRollView_.handleTypingKeyStateChanged())
+        handled = true;
+
     for (std::size_t i = 0; i < kPadKeyCodes.size(); ++i)
     {
         if (heldKeyPads_[i] && !juce::KeyPress::isKeyCurrentlyDown(kPadKeyCodes[i]))

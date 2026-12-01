@@ -134,7 +134,7 @@ float ArpexEngine::AdsrState::next(const ArpexAdsr& cfg, double sampleRate) noex
 
 ArpexEngine::ArpexEngine()
 {
-    params_ = getArpexEmptyPatch();
+    params_ = getArpexDefaultSawtoothPreset();
     prepare(48000.0, 512);
 }
 

@@ -64,8 +64,16 @@ RenderStats renderEngine(ArpexEngine& engine, std::size_t totalSamples, std::siz
 TEST_CASE("Arpex factory presets and arp patterns render clean finite stereo audio", "[arpex]")
 {
     const auto& presets = getArpexFactoryPresets();
-    REQUIRE(presets.size() == 24);
+    REQUIRE(presets.size() == 65);
     REQUIRE(getArpexArpPatternCount() == 10);
+
+    // Preset 0 is Default Sawtooth (pure single-voice sawtooth, Arp off, ready for custom sound design)
+    REQUIRE(presets[0].presetName == "Default Sawtooth");
+    REQUIRE(presets[0].osc1.enabled);
+    REQUIRE(presets[0].osc1.wave == ArpexOscWave::Saw);
+    REQUIRE(presets[0].osc1.unisonVoices == 1);
+    REQUIRE_FALSE(presets[0].osc2.enabled);
+    REQUIRE_FALSE(presets[0].arp.enabled);
 
     ArpexEngine engine;
     engine.prepare(48000.0, 256);
@@ -93,7 +101,7 @@ TEST_CASE("Arpex supersaw unison creates genuine stereo width", "[arpex]")
     ArpexEngine engine;
     engine.prepare(48000.0, 256);
 
-    auto p = getArpexFactoryPreset(0);
+    auto p = getArpexFactoryPreset(1);
     p.arp.enabled = false;
     p.chorusMix = 0.0f;
     p.delayMix = 0.0f;
@@ -117,7 +125,7 @@ TEST_CASE("Arpex step arpeggiator handles Up, Down, Octaves, Semitone, Tie, Slid
     engine.prepare(48000.0, 256);
     engine.setBpm(120.0); // 1/16 step = 0.125s = 6000 samples
 
-    auto p = getArpexFactoryPreset(0);
+    auto p = getArpexFactoryPreset(1);
     p.arp.enabled = true;
     p.arp.mode = ArpexArpMode::Up;
     p.arp.rate = ArpexArpRate::Rate1_16;
@@ -176,7 +184,7 @@ TEST_CASE("Arpex Chord Gate mode triggers multiple voices simultaneously", "[arp
     engine.prepare(48000.0, 256);
     engine.setBpm(128.0);
 
-    auto p = getArpexFactoryPreset(5); // Cyber Gate Supersaw (Chord mode)
+    auto p = getArpexFactoryPreset(6); // Cyber Gate Supersaw (Chord mode)
     p.monoMode = false;
     p.arp.enabled = true;
     p.arp.mode = ArpexArpMode::Chord;
@@ -193,16 +201,20 @@ TEST_CASE("Arpex Chord Gate mode triggers multiple voices simultaneously", "[arp
     REQUIRE(engine.getActiveVoiceCount() >= 3);
 }
 
-TEST_CASE("Arpex starts empty and remains completely silent until a preset is selected", "[arpex]")
+TEST_CASE("Arpex defaults to Default Sawtooth and Empty patch remains completely silent", "[arpex]")
 {
     ArpexEngine engine;
     engine.prepare(48000.0, 256);
     engine.setBpm(128.0);
 
-    // Default engine state is Empty (no preset loaded)
-    REQUIRE_FALSE(engine.getParams().presetLoaded);
+    // Default engine state is Default Sawtooth (presetLoaded = true, pure Sawtooth)
+    REQUIRE(engine.getParams().presetLoaded);
+    REQUIRE(engine.getParams().presetName == "Default Sawtooth");
+    REQUIRE(engine.getParams().osc1.wave == ArpexOscWave::Saw);
 
-    // Even if MIDI Note-On arrives, Empty Arpex produces zero audio and does not start arpeggiator
+    // Switching to Empty patch silences output completely even if MIDI arrives
+    engine.setParams(getArpexEmptyPatch());
+    REQUIRE_FALSE(engine.getParams().presetLoaded);
     engine.noteOn(60, 0.95f);
     engine.noteOn(64, 0.90f);
     const auto silentStats = renderEngine(engine, 4096);
@@ -210,11 +222,9 @@ TEST_CASE("Arpex starts empty and remains completely silent until a preset is se
     REQUIRE(silentStats.peakL == 0.0f);
     REQUIRE(silentStats.peakR == 0.0f);
     REQUIRE_FALSE(engine.isArpRunning());
-    REQUIRE(engine.getCurrentArpStep() == -1);
 
-    // Once user selects a factory preset, Arpex immediately plays normally
-    engine.setParams(getArpexFactoryPreset(0));
-    REQUIRE(engine.getParams().presetLoaded);
+    // Restoring Default Sawtooth plays clean Sawtooth sound immediately on noteOn
+    engine.setParams(getArpexDefaultSawtoothPreset());
     engine.noteOn(60, 0.95f);
     const auto activeStats = renderEngine(engine, 4096);
     REQUIRE(activeStats.allFinite);

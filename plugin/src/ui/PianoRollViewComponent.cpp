@@ -315,6 +315,15 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
     };
     addAndMakeVisible(chordStampCombo_);
 
+    typingKeysBtn_.setClickingTogglesState(true);
+    typingKeysBtn_.setToggleState(typingKeyboardEnabled_, juce::dontSendNotification);
+    typingKeysBtn_.setColour(juce::TextButton::buttonOnColourId, colours::accentGreen);
+    typingKeysBtn_.onClick = [this] {
+        setTypingKeyboardEnabled(typingKeysBtn_.getToggleState());
+    };
+    addAndMakeVisible(typingKeysBtn_);
+    updateTypingKeyboardButtonText();
+
     ghostNotesBtn_.setClickingTogglesState(true);
     ghostNotesBtn_.setToggleState(showGhostNotes_, juce::dontSendNotification);
     ghostNotesBtn_.setColour(juce::TextButton::buttonOnColourId, colours::accentCyan);
@@ -342,8 +351,209 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
 
 PianoRollViewComponent::~PianoRollViewComponent()
 {
+    releaseAllTypingKeys();
     releaseAuditionNotes();
     hScrollBar_.removeListener(this);
+}
+
+void PianoRollViewComponent::updateTypingKeyboardButtonText()
+{
+    const juce::String octLabel = "C" + juce::String(typingBaseOctave_);
+    typingKeysBtn_.setButtonText(typingKeyboardEnabled_ ? ("KEYS: " + octLabel) : "KEYS: OFF");
+    const int velPct = static_cast<int>(std::round(typingVelocity_ * 100.0f));
+    typingKeysBtn_.setTooltip(
+        "Ableton Live Typing Keyboard (" + octLabel + ", Vel " + juce::String(velPct) + "%)\n"
+        "White: A S D F G H J K L ; '   |   Black: W E T Z U O P\n"
+        "Octave Down/Up: Y / X   |   Velocity Down/Up: C / V");
+}
+
+void PianoRollViewComponent::setTypingKeyboardEnabled(bool enabled)
+{
+    if (typingKeyboardEnabled_ == enabled)
+    {
+        typingKeysBtn_.setToggleState(enabled, juce::dontSendNotification);
+        updateTypingKeyboardButtonText();
+        return;
+    }
+
+    typingKeyboardEnabled_ = enabled;
+    typingKeysBtn_.setToggleState(enabled, juce::dontSendNotification);
+    if (!enabled)
+        releaseAllTypingKeys();
+    updateTypingKeyboardButtonText();
+    repaint();
+}
+
+int PianoRollViewComponent::typingKeyToSemitoneOffset(const juce::KeyPress& key) noexcept
+{
+    const auto textCh = juce::CharacterFunctions::toUpperCase(key.getTextCharacter());
+    const auto codeCh = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+
+    auto mapChar = [](juce::juce_wchar c) noexcept -> int {
+        switch (c)
+        {
+            case 'A': return 0;   // C
+            case 'W': return 1;   // C#
+            case 'S': return 2;   // D
+            case 'E': return 3;   // D#
+            case 'D': return 4;   // E
+            case 'F': return 5;   // F
+            case 'T': return 6;   // F#
+            case 'G': return 7;   // G
+            case 'Z': return 8;   // G# (Croatian / German QWERTZ layout)
+            case 'H': return 9;   // A
+            case 'U': return 10;  // A#
+            case 'J': return 11;  // B
+            case 'K': return 12;  // C (+1 oct)
+            case 'O': return 13;  // C# (+1 oct)
+            case 'L': return 14;  // D (+1 oct)
+            case 'P': return 15;  // D# (+1 oct)
+            case ';':
+            case 0x010C: // Č
+            case 0x010D: // č
+                return 16;        // E (+1 oct)
+            case '\'':
+            case 0x0106: // Ć
+            case 0x0107: // ć
+                return 17;        // F (+1 oct)
+            default:
+                return -1;
+        }
+    };
+
+    const int fromText = mapChar(textCh);
+    if (fromText >= 0)
+        return fromText;
+    return mapChar(codeCh);
+}
+
+juce::String PianoRollViewComponent::getTypingKeyLabelForMidi(int midiNote) const
+{
+    if (!typingKeyboardEnabled_)
+        return {};
+
+    const int baseMidi = (typingBaseOctave_ + 1) * 12;
+    const int offset = midiNote - baseMidi;
+    static constexpr std::array<const char*, 18> kLabels {
+        "A", "W", "S", "E", "D", "F", "T", "G", "Z", "H", "U", "J", "K", "O", "L", "P", ";", "'"
+    };
+    if (offset >= 0 && offset < static_cast<int>(kLabels.size()))
+        return juce::String(kLabels[static_cast<std::size_t>(offset)]);
+    return {};
+}
+
+bool PianoRollViewComponent::isMidiNoteHeldByTyping(int midiNote) const noexcept
+{
+    for (const auto& h : heldTypingKeys_)
+    {
+        if (h.midiNote == midiNote)
+            return true;
+    }
+    return false;
+}
+
+bool PianoRollViewComponent::handleTypingKeyPressed(const juce::KeyPress& key)
+{
+    if (!typingKeyboardEnabled_)
+        return false;
+
+    if (key.getModifiers().isCommandDown() || key.getModifiers().isAltDown())
+        return false;
+
+    const auto textCh = juce::CharacterFunctions::toUpperCase(key.getTextCharacter());
+    const auto codeCh = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+
+    // Ableton Live QWERTZ Octave Down / Up: Y / X
+    if (textCh == 'Y' || codeCh == 'Y')
+    {
+        releaseAllTypingKeys();
+        typingBaseOctave_ = std::clamp(typingBaseOctave_ - 1, 1, 6);
+        updateTypingKeyboardButtonText();
+        repaint();
+        return true;
+    }
+    if (textCh == 'X' || codeCh == 'X')
+    {
+        releaseAllTypingKeys();
+        typingBaseOctave_ = std::clamp(typingBaseOctave_ + 1, 1, 6);
+        updateTypingKeyboardButtonText();
+        repaint();
+        return true;
+    }
+
+    // Ableton Live Velocity Down / Up: C / V
+    if (textCh == 'C' || codeCh == 'C')
+    {
+        typingVelocity_ = std::clamp(typingVelocity_ - 0.15f, 0.20f, 1.0f);
+        updateTypingKeyboardButtonText();
+        return true;
+    }
+    if (textCh == 'V' || codeCh == 'V')
+    {
+        typingVelocity_ = std::clamp(typingVelocity_ + 0.15f, 0.20f, 1.0f);
+        updateTypingKeyboardButtonText();
+        return true;
+    }
+
+    const int semiOffset = typingKeyToSemitoneOffset(key);
+    if (semiOffset < 0)
+        return false;
+
+    const int keyCode = key.getKeyCode();
+    for (const auto& h : heldTypingKeys_)
+    {
+        if (h.keyCode == keyCode)
+            return true; // Ignore OS auto-repeat while key is held
+    }
+
+    const int baseMidi = (typingBaseOctave_ + 1) * 12;
+    const int midiNote = std::clamp(baseMidi + semiOffset, kMinMidiNote, kMaxMidiNote);
+    heldTypingKeys_.push_back(HeldTypingKey { .keyCode = keyCode, .midiNote = midiNote });
+    auditionNoteOn(midiNote, typingVelocity_);
+
+    // triggerPadFromUi automatically records live notes when Play + REC is active; refresh local view
+    const auto& eng = processor_.getEngine();
+    if (eng.isSequencerPlaying() && processor_.isSequencerRecording() && !eng.isCountingIn())
+        reloadLocalPadNotes();
+
+    repaint();
+    return true;
+}
+
+bool PianoRollViewComponent::handleTypingKeyStateChanged()
+{
+    if (heldTypingKeys_.empty())
+        return false;
+
+    bool changed = false;
+    for (auto it = heldTypingKeys_.begin(); it != heldTypingKeys_.end();)
+    {
+        if (!juce::KeyPress::isKeyCurrentlyDown(it->keyCode))
+        {
+            auditionNoteOff(it->midiNote);
+            it = heldTypingKeys_.erase(it);
+            changed = true;
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    if (changed)
+        repaint();
+    return changed;
+}
+
+void PianoRollViewComponent::releaseAllTypingKeys()
+{
+    if (heldTypingKeys_.empty())
+        return;
+
+    for (const auto& h : heldTypingKeys_)
+        auditionNoteOff(h.midiNote);
+    heldTypingKeys_.clear();
+    repaint();
 }
 
 bool PianoRollViewComponent::isBlackKey(int midiNote) noexcept
@@ -576,7 +786,7 @@ void PianoRollViewComponent::commitLocalNotes(bool recordUndo)
 void PianoRollViewComponent::auditionNoteOn(int midiNote, float velocity)
 {
     const std::size_t pad = processor_.getSelectedPad();
-    const int semi = std::clamp(midiNote - 60, -24, 36);
+    const int semi = std::clamp(midiNote - 60, -36, 36);
     processor_.triggerPadFromUi(pad, velocity, semi, true);
     activeAuditionNotes_.push_back(midiNote);
 }
@@ -584,7 +794,7 @@ void PianoRollViewComponent::auditionNoteOn(int midiNote, float velocity)
 void PianoRollViewComponent::auditionNoteOff(int midiNote)
 {
     const std::size_t pad = processor_.getSelectedPad();
-    const int semi = std::clamp(midiNote - 60, -24, 36);
+    const int semi = std::clamp(midiNote - 60, -36, 36);
     processor_.releasePadFromUi(pad, semi);
 }
 
@@ -871,6 +1081,7 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
             const bool inScale = isNoteInScale(midi);
             const bool isRoot = isRootNote(midi);
             const bool isHovered = (hoverInGrid_ && hoverMidiNote_ == midi);
+            const bool isTypedHeld = isMidiNoteHeldByTyping(midi);
 
             const juce::Rectangle<float> keyRect(static_cast<float>(keysBounds_.getX()), y, static_cast<float>(keysBounds_.getWidth()), kRowHeight);
 
@@ -881,12 +1092,14 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
                 keyCol = black ? juce::Colour(0xff6b4d12) : juce::Colour(0xfffde68a);
             if (isHovered)
                 keyCol = keyCol.interpolatedWith(colours::accentBright, 0.35f);
+            if (isTypedHeld)
+                keyCol = colours::accentCyan;
 
             g.setColour(keyCol);
             g.fillRect(keyRect);
 
             // Black key inner glossy cap
-            if (black)
+            if (black && !isTypedHeld)
             {
                 g.setColour(juce::Colours::black.withAlpha(0.35f));
                 g.fillRect(keyRect.withTrimmedRight(18.0f));
@@ -896,15 +1109,24 @@ void PianoRollViewComponent::paint(juce::Graphics& g)
             if (scaleType_ > 0 && inScale)
             {
                 g.setColour(isRoot ? colours::accent : colours::accentCyan);
-                g.fillEllipse(keyRect.getRight() - 10.0f, keyRect.getCentreY() - 3.0f, 6.0f, 6.0f);
+                g.fillEllipse(keyRect.getRight() - 8.5f, keyRect.getCentreY() - 2.5f, 5.0f, 5.0f);
             }
 
             // Key label on C notes & Root notes
-            if ((midi % 12) == 0 || (scaleType_ > 0 && isRoot) || isHovered)
+            if ((midi % 12) == 0 || (scaleType_ > 0 && isRoot) || isHovered || isTypedHeld)
             {
-                g.setColour(black && !(isRoot && scaleType_ > 0) ? colours::textPrimary : colours::textDark);
-                g.setFont(juce::Font(juce::FontOptions(11.0f, isRoot ? juce::Font::bold : juce::Font::plain)));
-                g.drawText(midiNoteName(midi), keyRect.reduced(4.0f, 0.0f).withTrimmedRight(11.0f), juce::Justification::centredLeft);
+                g.setColour((black && !(isRoot && scaleType_ > 0) && !isTypedHeld) ? colours::textPrimary : colours::textDark);
+                g.setFont(juce::Font(juce::FontOptions(10.5f, (isRoot || isTypedHeld) ? juce::Font::bold : juce::Font::plain)));
+                g.drawText(midiNoteName(midi), keyRect.reduced(3.0f, 0.0f).withTrimmedRight(24.0f), juce::Justification::centredLeft);
+            }
+
+            // Ableton Live Typing Keyboard key-letter badge on active octave keys
+            const juce::String keyHint = getTypingKeyLabelForMidi(midi);
+            if (keyHint.isNotEmpty())
+            {
+                g.setColour(isTypedHeld ? colours::textDark : (black ? colours::accentCyan.brighter(0.25f) : juce::Colour(0xff0f4c81)));
+                g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+                g.drawText(keyHint, keyRect.withLeft(keyRect.getRight() - 23.0f).withTrimmedRight(10.0f), juce::Justification::centredRight);
             }
 
             g.setColour(juce::Colour(0xff10141a));
@@ -1179,7 +1401,9 @@ void PianoRollViewComponent::resized()
     row2.removeFromRight(2);
     zoomOutBtn_.setBounds(row2.removeFromRight(28));
     row2.removeFromRight(5);
-    ghostNotesBtn_.setBounds(row2.removeFromRight(62));
+    ghostNotesBtn_.setBounds(row2.removeFromRight(56));
+    row2.removeFromRight(4);
+    typingKeysBtn_.setBounds(row2.removeFromRight(78));
     row2.removeFromRight(5);
     chordStampCombo_.setBounds(row2);
 

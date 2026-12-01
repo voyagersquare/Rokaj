@@ -24,6 +24,7 @@ public:
 private:
     class ArpStepGrid;
     class MiniAuditionKeyboard;
+    class FloppySaveButton;
 
     struct KnobControl
     {
@@ -44,7 +45,11 @@ private:
         juce::Colour accentCol,
         std::function<void(double)> onChange);
 
-    void populatePresetCombo();
+    void showPresetPopupMenu();
+    void updatePresetDisplayText();
+    void openSavePresetOverlay();
+    void closeSavePresetOverlay();
+    void commitSaveUserPreset();
     void syncUiFromPlugin();
     void pushParamsToPlugin();
     void randomizeArpSteps();
@@ -55,20 +60,24 @@ private:
     RokajLookAndFeel lookAndFeel_;
     rokaj::dsp::ArpexParams params_ {};
     bool suppressCallbacks_ = false;
-    int categoryFilter_ = 0; // 0 = All, 1 = EDM / Trance, 2 = Trap / Hip-Hop
     int arpPage_ = 0;        // 0 = steps 1..16, 1 = steps 17..32
     int lastPlayheadStep_ = -1;
+    bool saveOverlayVisible_ = false;
 
     // Header bar
-    juce::TextButton catAllBtn_   { "ALL" };
-    juce::TextButton catEdmBtn_   { "EDM" };
-    juce::TextButton catTrapBtn_  { "TRAP" };
+    juce::TextButton initSawBtn_    { "INIT" };
     juce::TextButton prevPresetBtn_ { "<" };
-    juce::ComboBox presetCombo_;
+    juce::TextButton presetMenuBtn_ { "Default Sawtooth" };
     juce::TextButton nextPresetBtn_ { ">" };
-    juce::TextButton arpPowerBtn_ { "ARP ON" };
-    juce::TextButton latchBtn_    { "LATCH" };
-    juce::TextButton panicBtn_    { "PANIC" };
+    std::unique_ptr<FloppySaveButton> savePresetBtn_;
+    juce::TextButton arpPowerBtn_   { "ARP ON" };
+    juce::TextButton latchBtn_      { "LATCH" };
+    juce::TextButton panicBtn_      { "PANIC" };
+
+    // Inline Save User Preset overlay controls (non-blocking, Windows AlwaysOnTop-safe)
+    juce::TextEditor saveNameEditor_;
+    juce::TextButton saveConfirmBtn_ { "Save" };
+    juce::TextButton saveCancelBtn_  { "Cancel" };
 
     // Panel 1: Oscillators & Voicing
     juce::ComboBox osc1WaveCombo_;

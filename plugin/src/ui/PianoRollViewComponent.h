@@ -22,7 +22,7 @@ public:
 
     void syncFromProcessor();
 
-    // Keyboard shortcuts forwarded from PluginEditor when Piano Roll tab is active
+    // Keyboard shortcuts & Ableton-Live Typing Keyboard forwarded from PluginEditor when Piano Roll tab is active
     bool deleteSelectedNotes();
     void selectAllNotes();
     void clearSelection();
@@ -30,6 +30,12 @@ public:
     void quantizeNotes();
     void transposeSelectedNotes(int semitones);
     [[nodiscard]] bool hasSelectedNotes() const noexcept { return !selectedIndices_.empty(); }
+
+    void setTypingKeyboardEnabled(bool enabled);
+    [[nodiscard]] bool isTypingKeyboardEnabled() const noexcept { return typingKeyboardEnabled_; }
+    bool handleTypingKeyPressed(const juce::KeyPress& key);
+    bool handleTypingKeyStateChanged();
+    void releaseAllTypingKeys();
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -53,6 +59,12 @@ private:
         AuditionKeys
     };
 
+    struct HeldTypingKey
+    {
+        int keyCode = 0;
+        int midiNote = 60;
+    };
+
     void scrollBarMoved(juce::ScrollBar* scrollBar, double newRangeStart) override;
     void updateScrollBar();
     void setHorizontalZoom(double newZoom, double anchorNormX);
@@ -67,6 +79,10 @@ private:
     [[nodiscard]] double snapBeatNearest(double beat) const noexcept;
     [[nodiscard]] static juce::String midiNoteName(int midiNote);
     [[nodiscard]] static bool isBlackKey(int midiNote) noexcept;
+    [[nodiscard]] static int typingKeyToSemitoneOffset(const juce::KeyPress& key) noexcept;
+    [[nodiscard]] juce::String getTypingKeyLabelForMidi(int midiNote) const;
+    [[nodiscard]] bool isMidiNoteHeldByTyping(int midiNote) const noexcept;
+    void updateTypingKeyboardButtonText();
 
     // Coordinate mapping
     [[nodiscard]] double getTotalBeats() const noexcept;
@@ -83,10 +99,10 @@ private:
     void auditionNoteOff(int midiNote);
     void releaseAuditionNotes();
 
-    static constexpr int kMinMidiNote = 36; // C2
+    static constexpr int kMinMidiNote = 24; // C1
     static constexpr int kMaxMidiNote = 96; // C7
-    static constexpr int kNumMidiNotes = kMaxMidiNote - kMinMidiNote + 1; // 61 keys
-    static constexpr float kKeyWidth = 68.0f;
+    static constexpr int kNumMidiNotes = kMaxMidiNote - kMinMidiNote + 1; // 73 keys (6 octaves)
+    static constexpr float kKeyWidth = 74.0f;
     static constexpr float kRulerHeight = 24.0f;
     static constexpr float kRowHeight = 16.0f;
 
@@ -112,6 +128,12 @@ private:
     int chordStamp_ = 0;        // 0=Single Note, 1=Scale Triad, 2=Scale 7th, 3=Major, 4=Minor, ...
     bool showGhostNotes_ = true;
     int snapDivisionId_ = 16;   // 4, 8, 16, 32, 12 (1/8T), 24 (1/16T), 0 (None)
+
+    // Ableton Live Typing Keyboard state (Y/X octave, C/V velocity, A..L / W..P notes)
+    bool typingKeyboardEnabled_ = true;
+    int typingBaseOctave_ = 3;          // Base octave: 1=C1 (MIDI 24) .. 6=C6 (MIDI 84); default C3/C4 playable range (3 -> C3=MIDI 48, 4 -> C4=MIDI 60)
+    float typingVelocity_ = 0.88f;      // [0.20, 1.0]
+    std::vector<HeldTypingKey> heldTypingKeys_;
 
     // Drag / hover interaction state
     DragMode dragMode_ = DragMode::None;
@@ -158,12 +180,13 @@ private:
     juce::TextButton quantizeButton_ { "Quant" };
     juce::TextButton clearPadNotesBtn_ { "Clear" };
 
-    // Row 2 controls (FL Studio Scale / Stamp / Snap / Ghost / Zoom)
+    // Row 2 controls (FL Studio Scale / Stamp / Snap / Ghost / Typing Keyboard / Zoom)
     juce::ComboBox snapCombo_;
     juce::ComboBox rootCombo_;
     juce::ComboBox scaleCombo_;
     juce::TextButton snapScaleBtn_ { "Snap Scale" };
     juce::ComboBox chordStampCombo_;
+    juce::TextButton typingKeysBtn_ { "KEYS: C3" };
     juce::TextButton ghostNotesBtn_ { "Ghost" };
     juce::TextButton zoomOutBtn_ { "-" };
     juce::TextButton zoomInBtn_ { "+" };

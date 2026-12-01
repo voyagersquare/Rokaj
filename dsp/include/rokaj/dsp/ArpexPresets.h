@@ -18,6 +18,7 @@ struct ArpexArpPatternPreset
 [[nodiscard]] const std::vector<ArpexParams>& getArpexFactoryPresets();
 [[nodiscard]] std::size_t getArpexFactoryPresetCount();
 [[nodiscard]] ArpexParams getArpexFactoryPreset(std::size_t index);
+[[nodiscard]] ArpexParams getArpexDefaultSawtoothPreset();
 [[nodiscard]] ArpexParams getArpexEmptyPatch();
 
 [[nodiscard]] const std::vector<ArpexArpPatternPreset>& getArpexArpPatternPresets();

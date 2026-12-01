@@ -13,10 +13,16 @@ namespace rokaj::host
 inline constexpr const char* kArpexBuiltInId = "rokaj_builtin::arpex";
 inline constexpr const char* kArpexBuiltInName = "Arpex (Arp Lead Synth)";
 
+struct ArpexUserPresetInfo
+{
+    juce::String name;
+    juce::File file;
+};
+
 class ArpexAudioPlugin final : public juce::AudioPluginInstance
 {
 public:
-    explicit ArpexAudioPlugin(int initialPresetIndex = -1);
+    explicit ArpexAudioPlugin(int initialPresetIndex = 0);
     ~ArpexAudioPlugin() override = default;
 
     // juce::AudioPluginInstance
@@ -52,9 +58,19 @@ public:
 
     [[nodiscard]] rokaj::dsp::ArpexParams getParamsCopy() const;
     void setParams(const rokaj::dsp::ArpexParams& params);
+    void loadDefaultSawtooth();
     void loadEmptyPatch();
     void loadFactoryPreset(std::size_t presetIndex);
     void applyArpPatternPreset(std::size_t patternIndex);
+
+    // User Presets persistence (Rokaj AppData/ArpexUserPresets/*.json)
+    [[nodiscard]] static juce::File getUserPresetsDirectory();
+    [[nodiscard]] static std::vector<ArpexUserPresetInfo> listUserPresets();
+    bool saveCurrentAsUserPreset(const juce::String& presetName);
+    bool loadUserPreset(const juce::File& file);
+    static bool deleteUserPreset(const juce::File& file);
+    [[nodiscard]] bool isCurrentPresetUser() const noexcept { return currentIsUserPreset_; }
+    [[nodiscard]] juce::File getCurrentUserPresetFile() const { return currentUserPresetFile_; }
 
     // Audition keyboard / Chord buttons from GUI (lock-free into audio thread)
     void enqueueUiNote(bool isNoteOn, int midiNote, float velocity = 0.9f) noexcept;
@@ -84,6 +100,8 @@ private:
     rokaj::dsp::ArpexParams pendingParams_ {};
     bool paramsDirty_ = false;
     int currentProgram_ = 0;
+    bool currentIsUserPreset_ = false;
+    juce::File currentUserPresetFile_;
 
     std::atomic<double> bpmAtomic_ { 120.0 };
     rokaj::dsp::SpscQueue<UiMidiMsg, 256> uiMidiQueue_ {};

@@ -300,7 +300,12 @@ std::vector<ArpexParams> buildFactoryPresets()
 {
     const auto& arpPats = getArpexArpPatternPresets();
     std::vector<ArpexParams> presets;
-    presets.reserve(24);
+    presets.reserve(65);
+
+    // =========================================================================
+    // DEFAULT / INIT (1 Preset — pure Sawtooth starting point)
+    // =========================================================================
+    presets.push_back(getArpexDefaultSawtoothPreset());
 
     // =========================================================================
     // EDM / TRANCE / EURODANCE (12 Presets)
@@ -1130,6 +1135,414 @@ std::vector<ArpexParams> buildFactoryPresets()
         presets.push_back(p);
     }
 
+    // Helper for concise, musically tuned preset construction across all remaining styles
+    auto addPreset = [&](
+        const char* name,
+        const char* category,
+        ArpexOscLayer osc1,
+        ArpexOscLayer osc2,
+        float subLvl,
+        float noiseLvl,
+        ArpexFilterType fType,
+        float cutoff,
+        float res,
+        float fEnvAmt,
+        float keyTrk,
+        float drive,
+        ArpexAdsr ampEnv,
+        ArpexAdsr fltEnv,
+        bool mono,
+        float glide,
+        float chorusMix,
+        float chorusDepth,
+        float delayMix,
+        float delayFb,
+        int delayDiv,
+        float revMix,
+        float revDec,
+        float bassDb,
+        float airDb,
+        float masterDb,
+        std::size_t arpIdx,
+        bool arpOn,
+        ArpexArpRate arpRate,
+        ArpexArpMode arpMode,
+        int arpOcts,
+        float arpSwing) {
+        ArpexParams p {};
+        p.presetLoaded = true;
+        p.presetName = name;
+        p.category = category;
+        p.osc1 = osc1;
+        p.osc2 = osc2;
+        p.subLevel = subLvl;
+        p.subOctave = -1;
+        p.noiseLevel = noiseLvl;
+        p.filterType = fType;
+        p.filterCutoffHz = cutoff;
+        p.filterResonance = res;
+        p.filterEnvAmount = fEnvAmt;
+        p.filterKeyTrack = keyTrk;
+        p.filterDrive = drive;
+        p.ampEnv = ampEnv;
+        p.filterEnv = fltEnv;
+        p.monoMode = mono;
+        p.glideMs = glide;
+        p.chorusMix = chorusMix;
+        p.chorusDepth = chorusDepth;
+        p.delayMix = delayMix;
+        p.delayFeedback = delayFb;
+        p.delayDivision = delayDiv;
+        p.reverbMix = revMix;
+        p.reverbDecay = revDec;
+        p.bassBoostDb = bassDb;
+        p.airBoostDb = airDb;
+        p.masterGainDb = masterDb;
+        p.arp = arpPats[arpIdx % arpPats.size()].arp;
+        p.arp.enabled = arpOn;
+        p.arp.rate = arpRate;
+        p.arp.mode = arpMode;
+        p.arp.octaves = arpOcts;
+        p.arp.swing = arpSwing;
+        p.sanitize();
+        presets.push_back(p);
+    };
+
+    // =========================================================================
+    // SYNTHWAVE / 80s RETRO (8 Presets)
+    // =========================================================================
+    addPreset("80s Analog Brass Arp", "Synthwave / 80s",
+        { true, ArpexOscWave::Saw, 5, 0.28f, 0.72f, 0, 0.0f, 0.88f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Saw, 3, 0.22f, 0.60f, 0, 7.0f, 0.62f, 0.0f, 2.0f },
+        0.24f, 0.02f, ArpexFilterType::LowPass24, 1450.0f, 0.24f, 0.58f, 0.50f, 0.22f,
+        { 18.0f, 280.0f, 0.72f, 320.0f }, { 24.0f, 260.0f, 0.30f, 260.0f },
+        false, 15.0f, 0.44f, 0.58f, 0.28f, 0.40f, 8, 0.38f, 0.78f, 2.0f, 1.5f, -3.0f,
+        0, true, ArpexArpRate::Rate1_8, ArpexArpMode::Up, 2, 0.0f);
+
+    addPreset("Outrun Neon Poly", "Synthwave / 80s",
+        { true, ArpexOscWave::SuperSaw, 5, 0.34f, 0.82f, 0, 0.0f, 0.85f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Pulse, 3, 0.20f, 0.65f, 12, -5.0f, 0.48f, 0.0f, 2.0f },
+        0.26f, 0.03f, ArpexFilterType::LowPass24, 1900.0f, 0.26f, 0.62f, 0.55f, 0.18f,
+        { 3.0f, 220.0f, 0.55f, 280.0f }, { 2.0f, 180.0f, 0.18f, 200.0f },
+        false, 10.0f, 0.46f, 0.62f, 0.34f, 0.46f, 6, 0.40f, 0.80f, 1.5f, 2.5f, -3.0f,
+        1, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("VHS Dream Pluck", "Synthwave / 80s",
+        { true, ArpexOscWave::PluckWave, 3, 0.30f, 0.76f, 0, 0.0f, 0.86f, 0.12f, 2.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.26f, 0.64f, 12, 9.0f, 0.46f, 0.0f, 2.0f },
+        0.16f, 0.05f, ArpexFilterType::LowPass12, 680.0f, 0.22f, 0.68f, 0.50f, 0.14f,
+        { 2.0f, 260.0f, 0.14f, 360.0f }, { 1.5f, 170.0f, 0.06f, 220.0f },
+        false, 0.0f, 0.56f, 0.72f, 0.38f, 0.52f, 6, 0.46f, 0.84f, 1.0f, -0.5f, -2.5f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.06f);
+
+    addPreset("Retro Juno Arp", "Synthwave / 80s",
+        { true, ArpexOscWave::Pulse, 3, 0.22f, 0.75f, 0, 0.0f, 0.88f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Saw, 1, 0.0f, 0.45f, -12, 3.0f, 0.54f, 0.0f, 2.0f },
+        0.34f, 0.01f, ArpexFilterType::LowPass24, 1100.0f, 0.28f, 0.65f, 0.50f, 0.16f,
+        { 1.5f, 190.0f, 0.32f, 220.0f }, { 1.0f, 145.0f, 0.12f, 160.0f },
+        false, 0.0f, 0.58f, 0.66f, 0.28f, 0.42f, 8, 0.34f, 0.74f, 2.0f, 1.5f, -2.5f,
+        0, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Blade Runner Lead", "Synthwave / 80s",
+        { true, ArpexOscWave::SuperSaw, 5, 0.38f, 0.86f, 0, 0.0f, 0.86f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Saw, 3, 0.26f, 0.70f, -12, -6.0f, 0.52f, 0.0f, 2.0f },
+        0.24f, 0.04f, ArpexFilterType::LowPass24, 920.0f, 0.32f, 0.54f, 0.55f, 0.28f,
+        { 36.0f, 420.0f, 0.78f, 680.0f }, { 45.0f, 380.0f, 0.34f, 520.0f },
+        true, 92.0f, 0.42f, 0.55f, 0.36f, 0.50f, 6, 0.58f, 0.90f, 2.5f, 1.0f, -3.0f,
+        7, true, ArpexArpRate::Rate1_8, ArpexArpMode::Up, 1, 0.0f);
+
+    addPreset("Miami Vice Bells", "Synthwave / 80s",
+        { true, ArpexOscWave::FmBell, 3, 0.18f, 0.78f, 0, 0.0f, 0.88f, 0.52f, 3.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.14f, 0.60f, 12, 4.0f, 0.42f, 0.0f, 2.0f },
+        0.10f, 0.02f, ArpexFilterType::LowPass12, 3400.0f, 0.18f, 0.48f, 0.55f, 0.08f,
+        { 1.5f, 440.0f, 0.12f, 540.0f }, { 1.0f, 260.0f, 0.14f, 320.0f },
+        false, 0.0f, 0.48f, 0.60f, 0.36f, 0.48f, 6, 0.48f, 0.84f, 0.5f, 2.5f, -2.5f,
+        8, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Cyberpunk Bass Arp", "Synthwave / 80s",
+        { true, ArpexOscWave::AcidSaw, 3, 0.24f, 0.52f, -12, 0.0f, 0.92f, 0.14f, 2.0f },
+        { true, ArpexOscWave::Square, 3, 0.18f, 0.44f, -12, -5.0f, 0.58f, 0.0f, 2.0f },
+        0.48f, 0.02f, ArpexFilterType::LowPass24, 520.0f, 0.44f, 0.78f, 0.40f, 0.52f,
+        { 1.0f, 180.0f, 0.48f, 120.0f }, { 1.0f, 140.0f, 0.08f, 110.0f },
+        true, 32.0f, 0.22f, 0.36f, 0.22f, 0.36f, 8, 0.18f, 0.54f, 3.5f, 1.5f, -3.5f,
+        3, true, ArpexArpRate::Rate1_16, ArpexArpMode::Order, 1, 0.04f);
+
+    addPreset("Arcade Chiptune Arp", "Synthwave / 80s",
+        { true, ArpexOscWave::Pulse, 1, 0.0f, 0.15f, 0, 0.0f, 0.88f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Square, 1, 0.0f, 0.15f, 12, 0.0f, 0.42f, 0.0f, 2.0f },
+        0.22f, 0.04f, ArpexFilterType::LowPass12, 7400.0f, 0.16f, 0.25f, 0.45f, 0.18f,
+        { 0.5f, 140.0f, 0.55f, 95.0f }, { 0.5f, 110.0f, 0.30f, 90.0f },
+        false, 0.0f, 0.12f, 0.22f, 0.24f, 0.34f, 16, 0.14f, 0.48f, 0.0f, 2.0f, -3.0f,
+        0, true, ArpexArpRate::Rate1_32, ArpexArpMode::Up, 2, 0.0f);
+
+    // =========================================================================
+    // HOUSE / TECHNO / MELODIC (8 Presets)
+    // =========================================================================
+    addPreset("Melodic Techno Rolling", "House / Techno",
+        { true, ArpexOscWave::Saw, 5, 0.24f, 0.70f, -12, 0.0f, 0.90f, 0.08f, 2.0f },
+        { true, ArpexOscWave::AcidSaw, 3, 0.18f, 0.55f, 0, 4.0f, 0.46f, 0.0f, 2.0f },
+        0.38f, 0.02f, ArpexFilterType::LowPass24, 480.0f, 0.42f, 0.78f, 0.45f, 0.34f,
+        { 1.0f, 200.0f, 0.24f, 160.0f }, { 1.0f, 145.0f, 0.06f, 130.0f },
+        false, 18.0f, 0.20f, 0.35f, 0.34f, 0.52f, 6, 0.36f, 0.80f, 2.5f, 1.5f, -3.0f,
+        1, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.04f);
+
+    addPreset("Deep House Chord Arp", "House / Techno",
+        { true, ArpexOscWave::Saw, 5, 0.26f, 0.78f, 0, 0.0f, 0.82f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.16f, 0.62f, 7, -3.0f, 0.50f, 0.0f, 2.0f },
+        0.24f, 0.02f, ArpexFilterType::LowPass24, 460.0f, 0.26f, 0.68f, 0.50f, 0.18f,
+        { 2.0f, 240.0f, 0.16f, 280.0f }, { 1.5f, 165.0f, 0.06f, 190.0f },
+        false, 0.0f, 0.38f, 0.50f, 0.36f, 0.50f, 6, 0.40f, 0.78f, 2.0f, 0.0f, -2.5f,
+        9, true, ArpexArpRate::Rate1_16, ArpexArpMode::Chord, 1, 0.14f);
+
+    addPreset("Afterlife Pluck Lead", "House / Techno",
+        { true, ArpexOscWave::PluckWave, 5, 0.22f, 0.80f, 0, 0.0f, 0.88f, 0.24f, 2.0f },
+        { true, ArpexOscWave::FmBell, 3, 0.16f, 0.66f, 12, 3.0f, 0.40f, 0.32f, 3.0f },
+        0.22f, 0.04f, ArpexFilterType::LowPass24, 580.0f, 0.36f, 0.80f, 0.55f, 0.22f,
+        { 1.0f, 220.0f, 0.12f, 290.0f }, { 1.0f, 140.0f, 0.04f, 180.0f },
+        false, 0.0f, 0.28f, 0.42f, 0.42f, 0.58f, 6, 0.48f, 0.88f, 1.5f, 2.5f, -2.5f,
+        5, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Acid Warehouse 303", "House / Techno",
+        { true, ArpexOscWave::AcidSaw, 1, 0.0f, 0.10f, -12, 0.0f, 0.96f, 0.12f, 2.0f },
+        { true, ArpexOscWave::Pulse, 1, 0.0f, 0.10f, -12, 0.0f, 0.34f, 0.0f, 2.0f },
+        0.32f, 0.0f, ArpexFilterType::LowPass24, 340.0f, 0.84f, 0.92f, 0.35f, 0.68f,
+        { 1.0f, 170.0f, 0.45f, 85.0f }, { 1.0f, 130.0f, 0.04f, 95.0f },
+        true, 64.0f, 0.10f, 0.25f, 0.32f, 0.54f, 6, 0.22f, 0.62f, 3.5f, 1.5f, -3.5f,
+        3, true, ArpexArpRate::Rate1_16, ArpexArpMode::Order, 1, 0.10f);
+
+    addPreset("Tech House Stab Arp", "House / Techno",
+        { true, ArpexOscWave::Square, 3, 0.20f, 0.62f, 0, 0.0f, 0.86f, 0.14f, 2.0f },
+        { true, ArpexOscWave::Saw, 3, 0.22f, 0.58f, 7, 5.0f, 0.52f, 0.0f, 2.0f },
+        0.30f, 0.03f, ArpexFilterType::BandPass12, 1200.0f, 0.46f, 0.64f, 0.45f, 0.38f,
+        { 1.0f, 155.0f, 0.12f, 140.0f }, { 1.0f, 120.0f, 0.05f, 120.0f },
+        false, 0.0f, 0.24f, 0.38f, 0.30f, 0.44f, 6, 0.24f, 0.58f, 2.0f, 1.5f, -2.5f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Chord, 1, 0.18f);
+
+    addPreset("Ibiza Piano Lead", "House / Techno",
+        { true, ArpexOscWave::PluckWave, 5, 0.18f, 0.76f, 0, 0.0f, 0.90f, 0.30f, 2.0f },
+        { true, ArpexOscWave::FmBell, 3, 0.10f, 0.62f, 12, 0.0f, 0.46f, 0.26f, 2.0f },
+        0.16f, 0.04f, ArpexFilterType::LowPass12, 2200.0f, 0.16f, 0.56f, 0.60f, 0.14f,
+        { 1.0f, 340.0f, 0.18f, 320.0f }, { 1.0f, 210.0f, 0.14f, 220.0f },
+        false, 0.0f, 0.30f, 0.44f, 0.28f, 0.40f, 8, 0.38f, 0.76f, 1.0f, 3.0f, -2.5f,
+        9, true, ArpexArpRate::Rate1_8, ArpexArpMode::Chord, 1, 0.06f);
+
+    addPreset("Berlin Dark Saw Arp", "House / Techno",
+        { true, ArpexOscWave::SuperSaw, 5, 0.42f, 0.80f, -12, 0.0f, 0.90f, 0.16f, 1.5f },
+        { true, ArpexOscWave::Pulse, 3, 0.30f, 0.65f, 0, -8.0f, 0.52f, 0.0f, 2.0f },
+        0.38f, 0.05f, ArpexFilterType::LowPass24, 620.0f, 0.50f, 0.74f, 0.40f, 0.50f,
+        { 1.5f, 190.0f, 0.38f, 160.0f }, { 1.0f, 140.0f, 0.10f, 140.0f },
+        true, 38.0f, 0.26f, 0.44f, 0.30f, 0.48f, 6, 0.40f, 0.84f, 3.0f, 0.5f, -3.5f,
+        7, true, ArpexArpRate::Rate1_16, ArpexArpMode::Down, 2, 0.0f);
+
+    addPreset("Minimal Pulse Sequence", "House / Techno",
+        { true, ArpexOscWave::Pulse, 3, 0.14f, 0.58f, 0, 0.0f, 0.84f, 0.20f, 2.0f },
+        { true, ArpexOscWave::Sine, 1, 0.0f, 0.30f, 12, 0.0f, 0.36f, 0.0f, 2.0f },
+        0.24f, 0.02f, ArpexFilterType::LowPass24, 720.0f, 0.48f, 0.66f, 0.50f, 0.22f,
+        { 1.0f, 130.0f, 0.08f, 120.0f }, { 0.8f, 95.0f, 0.04f, 100.0f },
+        false, 0.0f, 0.18f, 0.30f, 0.38f, 0.56f, 6, 0.32f, 0.72f, 1.5f, 1.0f, -2.5f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Random, 2, 0.12f);
+
+    // =========================================================================
+    // CINEMATIC / AMBIENT / CHILL (8 Presets)
+    // =========================================================================
+    addPreset("Cinematic Shimmer Arp", "Cinematic / Ambient",
+        { true, ArpexOscWave::SuperSaw, 7, 0.32f, 0.94f, 0, 0.0f, 0.78f, 0.0f, 2.0f },
+        { true, ArpexOscWave::FmBell, 5, 0.20f, 0.88f, 12, 5.0f, 0.52f, 0.38f, 3.0f },
+        0.18f, 0.04f, ArpexFilterType::LowPass12, 1600.0f, 0.18f, 0.46f, 0.55f, 0.06f,
+        { 22.0f, 480.0f, 0.42f, 950.0f }, { 18.0f, 360.0f, 0.22f, 620.0f },
+        false, 0.0f, 0.46f, 0.62f, 0.44f, 0.60f, 6, 0.68f, 0.93f, 1.0f, 3.5f, -3.0f,
+        5, true, ArpexArpRate::Rate1_8, ArpexArpMode::UpDown, 3, 0.0f);
+
+    addPreset("Crystal Hans Pluck", "Cinematic / Ambient",
+        { true, ArpexOscWave::PluckWave, 5, 0.20f, 0.82f, 0, 0.0f, 0.86f, 0.22f, 2.0f },
+        { true, ArpexOscWave::Saw, 3, 0.16f, 0.68f, -12, -3.0f, 0.48f, 0.0f, 2.0f },
+        0.28f, 0.03f, ArpexFilterType::LowPass24, 620.0f, 0.24f, 0.74f, 0.55f, 0.14f,
+        { 1.5f, 280.0f, 0.14f, 440.0f }, { 1.0f, 180.0f, 0.06f, 260.0f },
+        false, 0.0f, 0.34f, 0.48f, 0.40f, 0.56f, 6, 0.54f, 0.88f, 2.0f, 2.0f, -2.5f,
+        0, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.0f);
+
+    addPreset("Ethereal Glass Bells", "Cinematic / Ambient",
+        { true, ArpexOscWave::FmBell, 5, 0.16f, 0.90f, 12, 0.0f, 0.82f, 0.62f, 4.5f },
+        { true, ArpexOscWave::Sine, 3, 0.12f, 0.72f, 0, 4.0f, 0.48f, 0.18f, 2.0f },
+        0.0f, 0.03f, ArpexFilterType::LowPass12, 4200.0f, 0.14f, 0.36f, 0.50f, 0.04f,
+        { 8.0f, 640.0f, 0.16f, 1100.0f }, { 6.0f, 420.0f, 0.18f, 680.0f },
+        false, 0.0f, 0.44f, 0.58f, 0.46f, 0.62f, 6, 0.70f, 0.94f, -1.5f, 3.5f, -2.5f,
+        8, true, ArpexArpRate::Rate1_8D, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Lo-Fi Nostalgia Keys", "Cinematic / Ambient",
+        { true, ArpexOscWave::Triangle, 5, 0.36f, 0.72f, 0, 0.0f, 0.86f, 0.10f, 2.0f },
+        { true, ArpexOscWave::Sine, 3, 0.28f, 0.58f, 0, -11.0f, 0.54f, 0.0f, 2.0f },
+        0.16f, 0.09f, ArpexFilterType::LowPass12, 1050.0f, 0.18f, 0.34f, 0.40f, 0.24f,
+        { 10.0f, 420.0f, 0.34f, 520.0f }, { 8.0f, 280.0f, 0.16f, 320.0f },
+        false, 0.0f, 0.56f, 0.78f, 0.30f, 0.44f, 8, 0.46f, 0.82f, 1.5f, -2.5f, -2.0f,
+        6, true, ArpexArpRate::Rate1_8, ArpexArpMode::Up, 2, 0.22f);
+
+    addPreset("Space Station Sequence", "Cinematic / Ambient",
+        { true, ArpexOscWave::Pulse, 5, 0.28f, 0.86f, 0, 0.0f, 0.84f, 0.26f, 2.5f },
+        { true, ArpexOscWave::Saw, 3, 0.22f, 0.74f, 12, 7.0f, 0.44f, 0.0f, 2.0f },
+        0.24f, 0.04f, ArpexFilterType::BandPass12, 1350.0f, 0.52f, 0.58f, 0.50f, 0.18f,
+        { 4.0f, 280.0f, 0.28f, 480.0f }, { 3.0f, 220.0f, 0.14f, 320.0f },
+        false, 0.0f, 0.40f, 0.56f, 0.46f, 0.64f, 6, 0.60f, 0.92f, 1.0f, 2.5f, -2.5f,
+        5, true, ArpexArpRate::Rate1_16, ArpexArpMode::Random, 3, 0.0f);
+
+    addPreset("Nordic Ice Harp", "Cinematic / Ambient",
+        { true, ArpexOscWave::PluckWave, 3, 0.14f, 0.78f, 0, 0.0f, 0.88f, 0.34f, 3.0f },
+        { true, ArpexOscWave::FmBell, 3, 0.10f, 0.70f, 12, 2.0f, 0.42f, 0.40f, 2.0f },
+        0.08f, 0.03f, ArpexFilterType::LowPass12, 1800.0f, 0.16f, 0.62f, 0.55f, 0.05f,
+        { 1.0f, 520.0f, 0.05f, 720.0f }, { 1.0f, 280.0f, 0.06f, 380.0f },
+        false, 0.0f, 0.36f, 0.48f, 0.42f, 0.58f, 6, 0.62f, 0.90f, -1.0f, 3.0f, -2.0f,
+        8, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 3, 0.0f);
+
+    addPreset("Solaris Pad Arp", "Cinematic / Ambient",
+        { true, ArpexOscWave::SuperSaw, 7, 0.44f, 0.95f, 0, 0.0f, 0.76f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Triangle, 5, 0.32f, 0.85f, 7, -6.0f, 0.54f, 0.0f, 2.0f },
+        0.22f, 0.05f, ArpexFilterType::LowPass24, 880.0f, 0.22f, 0.44f, 0.50f, 0.10f,
+        { 85.0f, 560.0f, 0.68f, 1200.0f }, { 90.0f, 480.0f, 0.28f, 760.0f },
+        false, 0.0f, 0.52f, 0.68f, 0.38f, 0.54f, 4, 0.72f, 0.94f, 2.0f, 1.5f, -3.5f,
+        9, true, ArpexArpRate::Rate1_8, ArpexArpMode::Chord, 1, 0.0f);
+
+    addPreset("Warm Tape Pluck", "Cinematic / Ambient",
+        { true, ArpexOscWave::Saw, 3, 0.26f, 0.68f, 0, 0.0f, 0.84f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.20f, 0.56f, -12, 6.0f, 0.52f, 0.0f, 2.0f },
+        0.18f, 0.06f, ArpexFilterType::LowPass24, 540.0f, 0.20f, 0.60f, 0.48f, 0.24f,
+        { 2.5f, 290.0f, 0.14f, 380.0f }, { 2.0f, 185.0f, 0.06f, 230.0f },
+        false, 0.0f, 0.48f, 0.66f, 0.34f, 0.48f, 6, 0.44f, 0.82f, 2.0f, -1.0f, -2.0f,
+        4, true, ArpexArpRate::Rate1_8, ArpexArpMode::Up, 2, 0.12f);
+
+    // =========================================================================
+    // DRUM & BASS / DUBSTEP / BASS (8 Presets)
+    // =========================================================================
+    addPreset("Liquid DnB Pluck Arp", "DnB / Bass",
+        { true, ArpexOscWave::PluckWave, 5, 0.24f, 0.84f, 0, 0.0f, 0.86f, 0.18f, 2.0f },
+        { true, ArpexOscWave::FmBell, 3, 0.14f, 0.68f, 12, 3.0f, 0.42f, 0.24f, 2.0f },
+        0.20f, 0.03f, ArpexFilterType::LowPass12, 920.0f, 0.22f, 0.74f, 0.58f, 0.12f,
+        { 1.0f, 210.0f, 0.14f, 320.0f }, { 1.0f, 150.0f, 0.06f, 210.0f },
+        false, 0.0f, 0.38f, 0.50f, 0.40f, 0.54f, 6, 0.50f, 0.86f, 1.0f, 3.0f, -2.5f,
+        1, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Neuro Reese Glide", "DnB / Bass",
+        { true, ArpexOscWave::SuperSaw, 5, 0.58f, 0.72f, -12, 0.0f, 0.92f, 0.18f, 1.5f },
+        { true, ArpexOscWave::AcidSaw, 3, 0.44f, 0.58f, -12, -12.0f, 0.68f, 0.0f, 2.0f },
+        0.56f, 0.02f, ArpexFilterType::LowPass24, 580.0f, 0.54f, 0.68f, 0.35f, 0.74f,
+        { 3.0f, 280.0f, 0.78f, 220.0f }, { 4.0f, 240.0f, 0.28f, 180.0f },
+        true, 96.0f, 0.40f, 0.64f, 0.16f, 0.32f, 8, 0.22f, 0.62f, 4.0f, 1.5f, -4.0f,
+        7, true, ArpexArpRate::Rate1_8, ArpexArpMode::Order, 1, 0.0f);
+
+    addPreset("Future Bass Supersaw", "DnB / Bass",
+        { true, ArpexOscWave::SuperSaw, 7, 0.50f, 0.96f, 0, 0.0f, 0.90f, 0.0f, 2.0f },
+        { true, ArpexOscWave::SuperSaw, 5, 0.36f, 0.88f, 12, 6.0f, 0.56f, 0.0f, 2.0f },
+        0.34f, 0.06f, ArpexFilterType::LowPass24, 1400.0f, 0.26f, 0.76f, 0.50f, 0.24f,
+        { 14.0f, 260.0f, 0.74f, 240.0f }, { 22.0f, 240.0f, 0.30f, 200.0f },
+        false, 0.0f, 0.38f, 0.54f, 0.26f, 0.40f, 6, 0.40f, 0.80f, 2.0f, 3.5f, -3.5f,
+        9, true, ArpexArpRate::Rate1_8T, ArpexArpMode::Chord, 1, 0.0f);
+
+    addPreset("Wobble Acid Lead", "DnB / Bass",
+        { true, ArpexOscWave::AcidSaw, 3, 0.28f, 0.60f, -12, 0.0f, 0.94f, 0.36f, 2.0f },
+        { true, ArpexOscWave::Square, 3, 0.22f, 0.50f, 0, -7.0f, 0.54f, 0.0f, 2.0f },
+        0.44f, 0.03f, ArpexFilterType::BandPass12, 760.0f, 0.68f, 0.82f, 0.40f, 0.68f,
+        { 2.0f, 180.0f, 0.62f, 140.0f }, { 8.0f, 160.0f, 0.14f, 120.0f },
+        true, 54.0f, 0.28f, 0.46f, 0.24f, 0.42f, 16, 0.22f, 0.60f, 3.0f, 2.0f, -3.5f,
+        3, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.08f);
+
+    addPreset("UK Garage Organ Arp", "DnB / Bass",
+        { true, ArpexOscWave::FmBell, 3, 0.10f, 0.52f, -12, 0.0f, 0.92f, 0.44f, 2.0f },
+        { true, ArpexOscWave::Sine, 1, 0.0f, 0.20f, 0, 0.0f, 0.60f, 0.18f, 3.0f },
+        0.38f, 0.01f, ArpexFilterType::LowPass12, 1600.0f, 0.22f, 0.52f, 0.45f, 0.28f,
+        { 1.0f, 160.0f, 0.22f, 130.0f }, { 1.0f, 125.0f, 0.10f, 110.0f },
+        false, 0.0f, 0.26f, 0.38f, 0.22f, 0.36f, 6, 0.22f, 0.56f, 3.0f, 0.5f, -2.5f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.26f);
+
+    addPreset("Sub Zero Bass Arp", "DnB / Bass",
+        { true, ArpexOscWave::Sine, 1, 0.0f, 0.10f, -12, 0.0f, 0.95f, 0.24f, 2.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.16f, 0.40f, -12, 3.0f, 0.55f, 0.0f, 2.0f },
+        0.60f, 0.0f, ArpexFilterType::LowPass24, 380.0f, 0.28f, 0.54f, 0.35f, 0.42f,
+        { 1.5f, 210.0f, 0.55f, 150.0f }, { 1.0f, 140.0f, 0.08f, 120.0f },
+        true, 45.0f, 0.12f, 0.24f, 0.12f, 0.24f, 8, 0.10f, 0.42f, 4.5f, -2.0f, -2.5f,
+        4, true, ArpexArpRate::Rate1_16, ArpexArpMode::Down, 1, 0.10f);
+
+    addPreset("Festival Tearout Lead", "DnB / Bass",
+        { true, ArpexOscWave::SuperSaw, 7, 0.60f, 0.92f, 0, 0.0f, 0.94f, 0.32f, 3.0f },
+        { true, ArpexOscWave::AcidSaw, 5, 0.46f, 0.82f, 12, -10.0f, 0.64f, 0.0f, 2.0f },
+        0.34f, 0.08f, ArpexFilterType::LowPass12, 4800.0f, 0.42f, 0.58f, 0.45f, 0.80f,
+        { 1.0f, 170.0f, 0.82f, 190.0f }, { 1.0f, 150.0f, 0.36f, 160.0f },
+        true, 36.0f, 0.36f, 0.58f, 0.24f, 0.42f, 8, 0.38f, 0.78f, 2.5f, 4.0f, -4.5f,
+        8, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.0f);
+
+    addPreset("Glitch Hop FM Arp", "DnB / Bass",
+        { true, ArpexOscWave::FmBell, 3, 0.24f, 0.72f, 0, 0.0f, 0.90f, 0.78f, 5.5f },
+        { true, ArpexOscWave::Pulse, 3, 0.22f, 0.60f, -12, 6.0f, 0.50f, 0.0f, 2.0f },
+        0.26f, 0.05f, ArpexFilterType::LowPass24, 1600.0f, 0.48f, 0.74f, 0.50f, 0.48f,
+        { 0.8f, 145.0f, 0.16f, 125.0f }, { 0.8f, 105.0f, 0.06f, 105.0f },
+        false, 0.0f, 0.24f, 0.40f, 0.30f, 0.48f, 16, 0.26f, 0.62f, 2.0f, 3.0f, -3.0f,
+        5, true, ArpexArpRate::Rate1_16T, ArpexArpMode::Random, 2, 0.12f);
+
+    // =========================================================================
+    // POP / R&B / CLUB / BALKAN (8 Presets)
+    // =========================================================================
+    addPreset("Modern Pop Pluck Hook", "Pop / Club",
+        { true, ArpexOscWave::PluckWave, 5, 0.20f, 0.78f, 0, 0.0f, 0.88f, 0.14f, 2.0f },
+        { true, ArpexOscWave::Pulse, 3, 0.14f, 0.62f, 12, 3.0f, 0.44f, 0.0f, 2.0f },
+        0.20f, 0.04f, ArpexFilterType::LowPass24, 860.0f, 0.24f, 0.78f, 0.58f, 0.14f,
+        { 1.0f, 200.0f, 0.14f, 250.0f }, { 1.0f, 140.0f, 0.06f, 170.0f },
+        false, 0.0f, 0.34f, 0.46f, 0.34f, 0.46f, 6, 0.38f, 0.76f, 1.0f, 3.0f, -2.5f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.06f);
+
+    addPreset("Disco Funk Synth Arp", "Pop / Club",
+        { true, ArpexOscWave::Saw, 3, 0.22f, 0.68f, 0, 0.0f, 0.86f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Pulse, 3, 0.18f, 0.56f, 12, -4.0f, 0.50f, 0.0f, 2.0f },
+        0.28f, 0.02f, ArpexFilterType::LowPass24, 960.0f, 0.42f, 0.74f, 0.55f, 0.24f,
+        { 1.5f, 175.0f, 0.30f, 160.0f }, { 1.5f, 140.0f, 0.10f, 130.0f },
+        false, 12.0f, 0.36f, 0.50f, 0.24f, 0.36f, 8, 0.28f, 0.64f, 2.0f, 2.5f, -2.5f,
+        2, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.14f);
+
+    addPreset("Electro Clash Lead", "Pop / Club",
+        { true, ArpexOscWave::Square, 5, 0.34f, 0.80f, 0, 0.0f, 0.88f, 0.16f, 2.0f },
+        { true, ArpexOscWave::AcidSaw, 3, 0.26f, 0.68f, 0, 9.0f, 0.58f, 0.0f, 2.0f },
+        0.30f, 0.05f, ArpexFilterType::LowPass24, 2400.0f, 0.38f, 0.62f, 0.50f, 0.52f,
+        { 1.0f, 190.0f, 0.72f, 170.0f }, { 1.0f, 160.0f, 0.26f, 150.0f },
+        true, 42.0f, 0.34f, 0.52f, 0.28f, 0.44f, 8, 0.30f, 0.70f, 2.0f, 3.0f, -3.5f,
+        7, true, ArpexArpRate::Rate1_16, ArpexArpMode::Order, 2, 0.0f);
+
+    addPreset("Tropical Marimba Arp", "Pop / Club",
+        { true, ArpexOscWave::FmBell, 3, 0.08f, 0.62f, 0, 0.0f, 0.90f, 0.34f, 4.0f },
+        { true, ArpexOscWave::Triangle, 1, 0.0f, 0.40f, 12, 0.0f, 0.42f, 0.0f, 2.0f },
+        0.14f, 0.05f, ArpexFilterType::LowPass12, 1650.0f, 0.16f, 0.54f, 0.55f, 0.08f,
+        { 0.8f, 180.0f, 0.04f, 220.0f }, { 0.8f, 115.0f, 0.04f, 140.0f },
+        false, 0.0f, 0.24f, 0.36f, 0.36f, 0.48f, 6, 0.36f, 0.72f, 1.0f, 2.0f, -2.0f,
+        6, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.08f);
+
+    addPreset("Neo-Soul Bell Keys", "Pop / Club",
+        { true, ArpexOscWave::FmBell, 3, 0.16f, 0.76f, 0, 0.0f, 0.84f, 0.32f, 2.0f },
+        { true, ArpexOscWave::Triangle, 3, 0.22f, 0.66f, 0, -6.0f, 0.54f, 0.0f, 2.0f },
+        0.16f, 0.02f, ArpexFilterType::LowPass12, 1550.0f, 0.16f, 0.42f, 0.50f, 0.10f,
+        { 4.0f, 420.0f, 0.30f, 480.0f }, { 3.0f, 260.0f, 0.16f, 300.0f },
+        false, 0.0f, 0.48f, 0.62f, 0.28f, 0.42f, 6, 0.44f, 0.80f, 1.5f, 1.0f, -2.0f,
+        0, true, ArpexArpRate::Rate1_8, ArpexArpMode::UpDown, 2, 0.20f);
+
+    addPreset("Club Anthem Brass", "Pop / Club",
+        { true, ArpexOscWave::SuperSaw, 7, 0.40f, 0.88f, 0, 0.0f, 0.90f, 0.0f, 2.0f },
+        { true, ArpexOscWave::Saw, 5, 0.28f, 0.76f, -12, 5.0f, 0.58f, 0.0f, 2.0f },
+        0.38f, 0.05f, ArpexFilterType::LowPass24, 1750.0f, 0.28f, 0.64f, 0.50f, 0.34f,
+        { 6.0f, 230.0f, 0.76f, 240.0f }, { 8.0f, 200.0f, 0.32f, 190.0f },
+        false, 0.0f, 0.34f, 0.48f, 0.24f, 0.38f, 8, 0.40f, 0.80f, 2.5f, 2.5f, -3.5f,
+        9, true, ArpexArpRate::Rate1_16, ArpexArpMode::Chord, 1, 0.0f);
+
+    addPreset("Latin Bounce Pluck", "Pop / Club",
+        { true, ArpexOscWave::PluckWave, 3, 0.16f, 0.68f, 0, 0.0f, 0.88f, 0.22f, 2.0f },
+        { true, ArpexOscWave::Sine, 3, 0.12f, 0.52f, 12, 3.0f, 0.44f, 0.0f, 2.0f },
+        0.22f, 0.03f, ArpexFilterType::LowPass24, 740.0f, 0.22f, 0.72f, 0.55f, 0.14f,
+        { 1.0f, 195.0f, 0.10f, 210.0f }, { 1.0f, 130.0f, 0.05f, 150.0f },
+        false, 0.0f, 0.28f, 0.40f, 0.32f, 0.44f, 6, 0.34f, 0.70f, 1.5f, 1.5f, -2.0f,
+        4, true, ArpexArpRate::Rate1_16, ArpexArpMode::Up, 2, 0.14f);
+
+    addPreset("Balkan Turbo Saw Lead", "Pop / Club",
+        { true, ArpexOscWave::SuperSaw, 5, 0.30f, 0.80f, 0, 0.0f, 0.92f, 0.14f, 2.0f },
+        { true, ArpexOscWave::Pulse, 3, 0.22f, 0.65f, 12, 7.0f, 0.54f, 0.0f, 2.0f },
+        0.28f, 0.04f, ArpexFilterType::LowPass24, 3400.0f, 0.34f, 0.58f, 0.55f, 0.36f,
+        { 1.5f, 190.0f, 0.78f, 180.0f }, { 1.0f, 160.0f, 0.34f, 150.0f },
+        true, 46.0f, 0.32f, 0.48f, 0.30f, 0.44f, 6, 0.38f, 0.78f, 2.0f, 3.5f, -3.0f,
+        2, true, ArpexArpRate::Rate1_16, ArpexArpMode::UpDown, 2, 0.04f);
+
     return presets;
 }
 
@@ -1171,6 +1584,50 @@ ArpexParams getArpexFactoryPreset(std::size_t index)
     if (all.empty())
         return ArpexParams {};
     return all[index % all.size()];
+}
+
+ArpexParams getArpexDefaultSawtoothPreset()
+{
+    ArpexParams p {};
+    p.presetLoaded = true;
+    p.presetName = "Default Sawtooth";
+    p.category = "Default";
+    p.osc1 = { true, ArpexOscWave::Saw, 1, 0.0f, 0.0f, 0, 0.0f, 0.90f, 0.0f, 2.0f };
+    p.osc2 = { false, ArpexOscWave::Saw, 1, 0.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f, 2.0f };
+    p.subLevel = 0.0f;
+    p.subOctave = -1;
+    p.noiseLevel = 0.0f;
+    p.filterType = ArpexFilterType::LowPass24;
+    p.filterCutoffHz = 14000.0f;
+    p.filterResonance = 0.0f;
+    p.filterEnvAmount = 0.0f;
+    p.filterKeyTrack = 0.0f;
+    p.filterDrive = 0.0f;
+    p.ampEnv = { 2.0f, 200.0f, 0.85f, 120.0f };
+    p.filterEnv = { 2.0f, 200.0f, 0.50f, 150.0f };
+    p.monoMode = false;
+    p.glideMs = 0.0f;
+    p.chorusMix = 0.0f;
+    p.chorusDepth = 0.35f;
+    p.delayMix = 0.0f;
+    p.delayFeedback = 0.35f;
+    p.delayDivision = 8;
+    p.reverbMix = 0.0f;
+    p.reverbDecay = 0.65f;
+    p.bassBoostDb = 0.0f;
+    p.airBoostDb = 0.0f;
+    p.masterGainDb = -3.0f;
+    p.arp = ArpexArpParams {};
+    p.arp.enabled = false;
+    p.arp.latch = false;
+    p.arp.length = 16;
+    p.arp.octaves = 1;
+    p.arp.mode = ArpexArpMode::Up;
+    p.arp.rate = ArpexArpRate::Rate1_16;
+    for (auto& s : p.arp.steps)
+        s = ArpexStep {};
+    p.sanitize();
+    return p;
 }
 
 ArpexParams getArpexEmptyPatch()

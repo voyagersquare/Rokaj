@@ -655,6 +655,68 @@ private:
 };
 
 // =============================================================================
+// Custom Floppy Disk Icon Button (Save User Preset)
+// =============================================================================
+class ArpexEditorComponent::FloppySaveButton final : public juce::Button
+{
+public:
+    FloppySaveButton() : juce::Button("SaveUserPreset")
+    {
+        setTooltip("Save current sound as User Preset");
+    }
+
+    void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced(0.5f);
+        const juce::Colour bgCol = shouldDrawButtonAsDown
+            ? juce::Colour(0xff10263a)
+            : (shouldDrawButtonAsHighlighted ? juce::Colour(0xff1c354c) : juce::Colour(0xff162231));
+        const juce::Colour borderCol = shouldDrawButtonAsHighlighted ? kSynthCyan : kSynthCyan.withAlpha(0.55f);
+
+        g.setColour(bgCol);
+        g.fillRoundedRectangle(b, 4.0f);
+        g.setColour(borderCol);
+        g.drawRoundedRectangle(b, 4.0f, 1.1f);
+
+        // Vector 3.5" floppy disk icon centered inside button
+        const float side = std::min(b.getWidth(), b.getHeight()) * 0.64f;
+        const float fx = b.getCentreX() - side * 0.5f;
+        const float fy = b.getCentreY() - side * 0.5f;
+        const float bevel = side * 0.22f;
+
+        juce::Path diskBody;
+        diskBody.startNewSubPath(fx, fy);
+        diskBody.lineTo(fx + side - bevel, fy);
+        diskBody.lineTo(fx + side, fy + bevel);
+        diskBody.lineTo(fx + side, fy + side);
+        diskBody.lineTo(fx, fy + side);
+        diskBody.closeSubPath();
+
+        const juce::Colour iconCol = shouldDrawButtonAsHighlighted ? kSynthCyan.brighter(0.25f) : kSynthCyan;
+        g.setColour(iconCol.withAlpha(0.24f));
+        g.fillPath(diskBody);
+        g.setColour(iconCol);
+        g.strokePath(diskBody, juce::PathStrokeType(1.4f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+
+        // Top metallic shutter window
+        const juce::Rectangle<float> shutter(fx + side * 0.20f, fy + 1.0f, side * 0.52f, side * 0.34f);
+        g.setColour(colours::textPrimary.withAlpha(0.90f));
+        g.fillRect(shutter);
+        // Shutter slot
+        g.setColour(bgCol);
+        g.fillRect(shutter.getRight() - side * 0.16f, shutter.getY() + 1.5f, side * 0.10f, shutter.getHeight() - 3.0f);
+
+        // Bottom write-label card with lines
+        const juce::Rectangle<float> labelR(fx + side * 0.16f, fy + side * 0.54f, side * 0.68f, side * 0.40f);
+        g.setColour(colours::textPrimary.withAlpha(0.92f));
+        g.fillRoundedRectangle(labelR, 1.0f);
+        g.setColour(kSynthLcdBg.withAlpha(0.65f));
+        g.drawHorizontalLine(static_cast<int>(labelR.getY() + labelR.getHeight() * 0.38f), labelR.getX() + 2.0f, labelR.getRight() - 2.0f);
+        g.drawHorizontalLine(static_cast<int>(labelR.getY() + labelR.getHeight() * 0.68f), labelR.getX() + 2.0f, labelR.getRight() - 2.0f);
+    }
+};
+
+// =============================================================================
 // ArpexEditorComponent Main Editor
 // =============================================================================
 ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin)
@@ -665,15 +727,15 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     setSize(980, 676);
 
     // --- Header controls ---
-    for (auto* b : { &catAllBtn_, &catEdmBtn_, &catTrapBtn_ })
-    {
-        b->setClickingTogglesState(false);
-        addAndMakeVisible(*b);
-    }
-    catAllBtn_.onClick = [this] { categoryFilter_ = 0; populatePresetCombo(); };
-    catEdmBtn_.onClick = [this] { categoryFilter_ = 1; populatePresetCombo(); };
-    catTrapBtn_.onClick = [this] { categoryFilter_ = 2; populatePresetCombo(); };
+    initSawBtn_.setTooltip("Load Default Sawtooth init preset");
+    initSawBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e2736));
+    initSawBtn_.onClick = [this] {
+        plugin_.loadDefaultSawtooth();
+        syncUiFromPlugin();
+    };
+    addAndMakeVisible(initSawBtn_);
 
+    prevPresetBtn_.setTooltip("Previous Factory Preset");
     prevPresetBtn_.onClick = [this] {
         const int count = static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount());
         if (count <= 0) return;
@@ -682,6 +744,7 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
         plugin_.loadFactoryPreset(static_cast<std::size_t>(target));
         syncUiFromPlugin();
     };
+    nextPresetBtn_.setTooltip("Next Factory Preset");
     nextPresetBtn_.onClick = [this] {
         const int count = static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount());
         if (count <= 0) return;
@@ -693,25 +756,39 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     addAndMakeVisible(prevPresetBtn_);
     addAndMakeVisible(nextPresetBtn_);
 
-    styleComboDark(presetCombo_);
-    presetCombo_.setColour(juce::ComboBox::backgroundColourId, kSynthLcdBg);
-    presetCombo_.setColour(juce::ComboBox::outlineColourId, kSynthCyan.withAlpha(0.55f));
-    presetCombo_.setColour(juce::ComboBox::textColourId, kSynthCyan.brighter(0.25f));
-    presetCombo_.onChange = [this] {
-        if (suppressCallbacks_) return;
-        const int id = presetCombo_.getSelectedId();
-        if (id == 9999)
-        {
-            plugin_.loadEmptyPatch();
-            syncUiFromPlugin();
-        }
-        else if (id >= 1)
-        {
-            plugin_.loadFactoryPreset(static_cast<std::size_t>(id - 1));
-            syncUiFromPlugin();
-        }
+    presetMenuBtn_.setColour(juce::TextButton::buttonColourId, kSynthLcdBg);
+    presetMenuBtn_.setColour(juce::TextButton::textColourOffId, kSynthCyan.brighter(0.25f));
+    presetMenuBtn_.setTooltip("Browse Factory Presets & User Presets");
+    presetMenuBtn_.onClick = [this] { showPresetPopupMenu(); };
+    addAndMakeVisible(presetMenuBtn_);
+
+    savePresetBtn_ = std::make_unique<FloppySaveButton>();
+    savePresetBtn_->onClick = [this] {
+        if (saveOverlayVisible_)
+            closeSavePresetOverlay();
+        else
+            openSavePresetOverlay();
     };
-    addAndMakeVisible(presetCombo_);
+    addAndMakeVisible(*savePresetBtn_);
+
+    // Inline Save User Preset overlay (shown inside header when Floppy Disk icon is clicked)
+    saveNameEditor_.setTextToShowWhenEmpty("Enter User Preset name...", colours::textMuted);
+    saveNameEditor_.setColour(juce::TextEditor::backgroundColourId, kSynthLcdBg);
+    saveNameEditor_.setColour(juce::TextEditor::outlineColourId, kSynthCyan);
+    saveNameEditor_.setColour(juce::TextEditor::focusedOutlineColourId, kSynthAmber);
+    saveNameEditor_.setColour(juce::TextEditor::textColourId, colours::textPrimary);
+    saveNameEditor_.setFont(juce::Font(juce::FontOptions(13.5f, juce::Font::bold)));
+    saveNameEditor_.onReturnKey = [this] { commitSaveUserPreset(); };
+    saveNameEditor_.onEscapeKey = [this] { closeSavePresetOverlay(); };
+    addChildComponent(saveNameEditor_);
+
+    saveConfirmBtn_.setColour(juce::TextButton::buttonColourId, kSynthEmerald);
+    saveConfirmBtn_.onClick = [this] { commitSaveUserPreset(); };
+    addChildComponent(saveConfirmBtn_);
+
+    saveCancelBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff334155));
+    saveCancelBtn_.onClick = [this] { closeSavePresetOverlay(); };
+    addChildComponent(saveCancelBtn_);
 
     styleTogglePill(arpPowerBtn_, kSynthCyan);
     arpPowerBtn_.onClick = [this] {
@@ -1001,7 +1078,6 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     miniKeyboard_ = std::make_unique<MiniAuditionKeyboard>(plugin_);
     addAndMakeVisible(*miniKeyboard_);
 
-    populatePresetCombo();
     syncUiFromPlugin();
     startTimerHz(30);
 }
@@ -1045,63 +1121,186 @@ void ArpexEditorComponent::setupRotaryKnob(
     addAndMakeVisible(ctrl.label);
 }
 
-void ArpexEditorComponent::populatePresetCombo()
+void ArpexEditorComponent::updatePresetDisplayText()
 {
-    suppressCallbacks_ = true;
-    presetCombo_.clear(juce::dontSendNotification);
-    presetCombo_.addItem("-- Empty (Select Preset) --", 9999);
-    presetCombo_.addSeparator();
-    const auto& all = rokaj::dsp::getArpexFactoryPresets();
-    for (std::size_t i = 0; i < all.size(); ++i)
-    {
-        const bool isEdm = (all[i].category.find("EDM") != std::string::npos);
-        if (categoryFilter_ == 1 && !isEdm) continue;
-        if (categoryFilter_ == 2 && isEdm) continue;
+    const juce::String name = params_.presetName.empty() ? "Default Sawtooth" : juce::String(params_.presetName);
+    juce::String badge;
+    if (!params_.presetLoaded)
+        badge = "[EMPTY] ";
+    else if (plugin_.isCurrentPresetUser())
+        badge = "[USER] ";
+    else if (params_.category != "Default" && !params_.category.empty())
+        badge = "[" + juce::String(params_.category).upToFirstOccurrenceOf(" ", false, false).toUpperCase() + "] ";
 
-        const juce::String tag = isEdm ? "[EDM] " : "[TRAP] ";
-        presetCombo_.addItem(tag + juce::String(all[i].presetName), static_cast<int>(i + 1));
+    presetMenuBtn_.setButtonText(badge + name + juce::String::fromUTF8("  \xe2\x96\xbe"));
+    presetMenuBtn_.setColour(
+        juce::TextButton::textColourOffId,
+        plugin_.isCurrentPresetUser() ? kSynthAmber.brighter(0.15f) : kSynthCyan.brighter(0.25f));
+    presetMenuBtn_.repaint();
+}
+
+void ArpexEditorComponent::showPresetPopupMenu()
+{
+    juce::PopupMenu menu;
+    const auto& factoryPresets = rokaj::dsp::getArpexFactoryPresets();
+    const auto userPresets = rokaj::host::ArpexAudioPlugin::listUserPresets();
+
+    // Quick Init at top
+    menu.addItem(1, "Default Sawtooth (Init Saw)");
+    menu.addSeparator();
+
+    // 1. Factory Presets submenu (grouped cleanly by style)
+    {
+        juce::PopupMenu factoryMenu;
+        static constexpr std::array<const char*, 7> kCategories {
+            "EDM / Trance",
+            "Trap / Hip-Hop",
+            "Synthwave / 80s",
+            "House / Techno",
+            "Cinematic / Ambient",
+            "DnB / Bass",
+            "Pop / Club"
+        };
+
+        for (const char* cat : kCategories)
+        {
+            juce::PopupMenu catMenu;
+            int countInCat = 0;
+            for (std::size_t i = 0; i < factoryPresets.size(); ++i)
+            {
+                if (factoryPresets[i].category == cat)
+                {
+                    const bool isCur = (!plugin_.isCurrentPresetUser() && plugin_.getCurrentProgram() == static_cast<int>(i));
+                    catMenu.addItem(static_cast<int>(i + 1), juce::String(factoryPresets[i].presetName), true, isCur);
+                    ++countInCat;
+                }
+            }
+            if (countInCat > 0)
+                factoryMenu.addSubMenu(juce::String(cat) + " (" + juce::String(countInCat) + ")", catMenu);
+        }
+
+        menu.addSubMenu("Factory Presets (" + juce::String(static_cast<int>(factoryPresets.size())) + ")", factoryMenu);
     }
 
-    const auto currentParams = plugin_.getParamsCopy();
-    const int curProg = plugin_.getCurrentProgram();
-    if (!currentParams.presetLoaded || curProg < 0)
-        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
-    else if (presetCombo_.indexOfItemId(curProg + 1) >= 0)
-        presetCombo_.setSelectedId(curProg + 1, juce::dontSendNotification);
+    // 2. User Presets submenu
+    {
+        juce::PopupMenu userMenu;
+        if (userPresets.empty())
+        {
+            userMenu.addItem(99999, "(No User Presets saved yet — click Floppy icon)", false, false);
+        }
+        else
+        {
+            const auto curUserFile = plugin_.getCurrentUserPresetFile();
+            for (std::size_t i = 0; i < userPresets.size() && i < 500; ++i)
+            {
+                const bool isCur = (plugin_.isCurrentPresetUser() && userPresets[i].file == curUserFile);
+                userMenu.addItem(5000 + static_cast<int>(i), userPresets[i].name, true, isCur);
+            }
+        }
+        userMenu.addSeparator();
+        userMenu.addItem(9001, "Save Current Preset...");
+        if (plugin_.isCurrentPresetUser() && plugin_.getCurrentUserPresetFile().existsAsFile())
+            userMenu.addItem(9002, "Delete Current User Preset");
+
+        menu.addSubMenu("User Presets (" + juce::String(static_cast<int>(userPresets.size())) + ")", userMenu);
+    }
+
+    menu.showMenuAsync(
+        juce::PopupMenu::Options {}.withTargetComponent(&presetMenuBtn_),
+        [this, userPresets](int choice) {
+            if (choice <= 0)
+                return;
+
+            if (choice == 9001)
+            {
+                openSavePresetOverlay();
+                return;
+            }
+            if (choice == 9002)
+            {
+                const auto f = plugin_.getCurrentUserPresetFile();
+                if (rokaj::host::ArpexAudioPlugin::deleteUserPreset(f))
+                {
+                    plugin_.loadDefaultSawtooth();
+                    syncUiFromPlugin();
+                }
+                return;
+            }
+            if (choice >= 5000 && (choice - 5000) < static_cast<int>(userPresets.size()))
+            {
+                if (plugin_.loadUserPreset(userPresets[static_cast<std::size_t>(choice - 5000)].file))
+                    syncUiFromPlugin();
+                return;
+            }
+            if (choice >= 1 && choice <= static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount()))
+            {
+                plugin_.loadFactoryPreset(static_cast<std::size_t>(choice - 1));
+                syncUiFromPlugin();
+            }
+        });
+}
+
+void ArpexEditorComponent::openSavePresetOverlay()
+{
+    saveOverlayVisible_ = true;
+    juce::String initialName = juce::String(params_.presetName).trim();
+    if (initialName.isEmpty() || initialName == "Default Sawtooth" || initialName.startsWith("--"))
+        initialName = "My Arp Lead";
+    saveNameEditor_.setText(initialName, juce::dontSendNotification);
+    saveNameEditor_.selectAll();
+
+    initSawBtn_.setVisible(false);
+    prevPresetBtn_.setVisible(false);
+    presetMenuBtn_.setVisible(false);
+    nextPresetBtn_.setVisible(false);
+
+    saveNameEditor_.setVisible(true);
+    saveConfirmBtn_.setVisible(true);
+    saveCancelBtn_.setVisible(true);
+    resized();
+    saveNameEditor_.grabKeyboardFocus();
+}
+
+void ArpexEditorComponent::closeSavePresetOverlay()
+{
+    saveOverlayVisible_ = false;
+    saveNameEditor_.setVisible(false);
+    saveConfirmBtn_.setVisible(false);
+    saveCancelBtn_.setVisible(false);
+
+    initSawBtn_.setVisible(true);
+    prevPresetBtn_.setVisible(true);
+    presetMenuBtn_.setVisible(true);
+    nextPresetBtn_.setVisible(true);
+    resized();
+}
+
+void ArpexEditorComponent::commitSaveUserPreset()
+{
+    const juce::String name = saveNameEditor_.getText().trim();
+    if (name.isEmpty())
+    {
+        closeSavePresetOverlay();
+        return;
+    }
+
+    if (plugin_.saveCurrentAsUserPreset(name))
+    {
+        closeSavePresetOverlay();
+        syncUiFromPlugin();
+    }
     else
-        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
-
-    auto styleCat = [](juce::TextButton& b, bool active) {
-        b.setColour(juce::TextButton::buttonColourId, active ? kSynthCyan : juce::Colour(0xff1e2736));
-        b.setColour(juce::TextButton::textColourOffId, active ? colours::textDark : colours::textMuted);
-        b.repaint();
-    };
-    styleCat(catAllBtn_, categoryFilter_ == 0);
-    styleCat(catEdmBtn_, categoryFilter_ == 1);
-    styleCat(catTrapBtn_, categoryFilter_ == 2);
-
-    suppressCallbacks_ = false;
+    {
+        closeSavePresetOverlay();
+    }
 }
 
 void ArpexEditorComponent::syncUiFromPlugin()
 {
     suppressCallbacks_ = true;
     params_ = plugin_.getParamsCopy();
-
-    const int curProg = plugin_.getCurrentProgram();
-    if (!params_.presetLoaded || curProg < 0)
-    {
-        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
-        presetCombo_.setColour(juce::ComboBox::textColourId, kSynthAmber);
-        presetCombo_.setColour(juce::ComboBox::outlineColourId, kSynthAmber.withAlpha(0.55f));
-    }
-    else
-    {
-        if (presetCombo_.indexOfItemId(curProg + 1) >= 0)
-            presetCombo_.setSelectedId(curProg + 1, juce::dontSendNotification);
-        presetCombo_.setColour(juce::ComboBox::textColourId, kSynthCyan.brighter(0.25f));
-        presetCombo_.setColour(juce::ComboBox::outlineColourId, kSynthCyan.withAlpha(0.55f));
-    }
+    updatePresetDisplayText();
 
     arpPowerBtn_.setToggleState(params_.arp.enabled, juce::dontSendNotification);
     latchBtn_.setToggleState(params_.arp.latch, juce::dontSendNotification);
@@ -1315,24 +1514,37 @@ void ArpexEditorComponent::resized()
         auto h = headerRect_.reduced(8, 8);
         h.removeFromLeft(142); // Brand logo space
 
-        catAllBtn_.setBounds(h.removeFromLeft(40));
-        h.removeFromLeft(3);
-        catEdmBtn_.setBounds(h.removeFromLeft(46));
-        h.removeFromLeft(3);
-        catTrapBtn_.setBounds(h.removeFromLeft(50));
-        h.removeFromLeft(10);
-
-        prevPresetBtn_.setBounds(h.removeFromLeft(28));
-        h.removeFromLeft(3);
-        presetCombo_.setBounds(h.removeFromLeft(280));
-        h.removeFromLeft(3);
-        nextPresetBtn_.setBounds(h.removeFromLeft(28));
-
         panicBtn_.setBounds(h.removeFromRight(66));
         h.removeFromRight(6);
         latchBtn_.setBounds(h.removeFromRight(68));
         h.removeFromRight(6);
         arpPowerBtn_.setBounds(h.removeFromRight(76));
+        h.removeFromRight(10);
+
+        if (savePresetBtn_)
+        {
+            savePresetBtn_->setBounds(h.removeFromRight(36));
+            h.removeFromRight(6);
+        }
+
+        if (saveOverlayVisible_)
+        {
+            saveCancelBtn_.setBounds(h.removeFromRight(62));
+            h.removeFromRight(4);
+            saveConfirmBtn_.setBounds(h.removeFromRight(62));
+            h.removeFromRight(6);
+            saveNameEditor_.setBounds(h);
+        }
+        else
+        {
+            initSawBtn_.setBounds(h.removeFromLeft(50));
+            h.removeFromLeft(6);
+            prevPresetBtn_.setBounds(h.removeFromLeft(28));
+            h.removeFromLeft(3);
+            nextPresetBtn_.setBounds(h.removeFromRight(28));
+            h.removeFromRight(3);
+            presetMenuBtn_.setBounds(h);
+        }
     }
 
     area.removeFromTop(6);
