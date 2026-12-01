@@ -160,6 +160,8 @@ private:
     std::array<bool, rokaj::dsp::kPadsPerBank> heldKeyPads_ {};
     std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::Component::SafePointer<juce::DialogWindow> exportDialogWindow_;
+    juce::Image rokajIconImg_;
+    juce::Image rokajWordmarkImg_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RokajAudioProcessorEditor)
 };

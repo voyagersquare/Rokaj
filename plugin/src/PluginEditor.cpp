@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "BinaryData.h"
 
 #include <algorithm>
 #include <array>
@@ -70,6 +71,8 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     , mixerView_(processor)
     , performView_(processor)
 {
+    rokajIconImg_ = juce::ImageCache::getFromMemory(BinaryData::rokaj_icon_png, BinaryData::rokaj_icon_pngSize);
+    rokajWordmarkImg_ = juce::ImageCache::getFromMemory(BinaryData::rokaj_wordmark_png, BinaryData::rokaj_wordmark_pngSize);
     setLookAndFeel(&lookAndFeel_);
     setWantsKeyboardFocus(true);
 
@@ -696,13 +699,30 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
         g.drawRect(getLocalBounds(), 2);
     }
 
-    // 2. Left Rack Column — Logo & Dark Rack Bay
+    // 2. Left Rack Column — Circular ROKAJ Icon + Extracted Comic Wordmark & Dark Rack Bay
     {
         const auto lr = leftRackBounds_.toFloat();
-        // Sleek wide-tracked lowercase hardware logo "rokaj" (mirroring "structure")
-        g.setColour(textDark);
-        g.setFont(juce::Font(juce::FontOptions(26.0f, juce::Font::bold)));
-        g.drawText("r o k a j", lr.getX() + 10.0f, 8.0f, lr.getWidth() - 20.0f, 34.0f, juce::Justification::centredLeft);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+
+        float textLeftX = lr.getX() + 6.0f;
+        if (rokajIconImg_.isValid())
+        {
+            const juce::Rectangle<float> iconRect(lr.getX() + 4.0f, 5.0f, 38.0f, 38.0f);
+            g.drawImage(rokajIconImg_, iconRect, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+            textLeftX = iconRect.getRight() + 7.0f;
+        }
+
+        if (rokajWordmarkImg_.isValid())
+        {
+            const juce::Rectangle<float> wmRect(textLeftX, 5.0f, 118.0f, 38.0f);
+            g.drawImage(rokajWordmarkImg_, wmRect, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+        }
+        else
+        {
+            g.setColour(textDark);
+            g.setFont(juce::Font(juce::FontOptions(26.0f, juce::Font::bold)));
+            g.drawText("r o k a j", textLeftX, 8.0f, lr.getRight() - textLeftX - 10.0f, 34.0f, juce::Justification::centredLeft);
+        }
 
         // Recessed dark left rack container
         const auto bay = lr.withTrimmedTop(46.0f);
@@ -880,18 +900,33 @@ void RokajAudioProcessorEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colours::white.withAlpha(0.55f));
         g.drawRoundedRectangle(dock.expanded(1.0f), 7.0f, 1.0f);
 
-        // Top-right metallic engraved mark (mirroring "air Version 1.1.0")
+        // Top-right comic ROKAJ wordmark + version tag
         const auto brandArea = juce::Rectangle<float>(
             static_cast<float>(tabDockBounds_.getRight()) + 12.0f,
-            6.0f,
-            static_cast<float>(rightTopBarBounds_.getRight() - tabDockBounds_.getRight()) - 20.0f,
-            38.0f);
-        g.setColour(juce::Colour(0xff2c333d));
-        g.setFont(juce::Font(juce::FontOptions(20.0f, juce::Font::bold)));
-        g.drawText("rokaj", brandArea.withHeight(22.0f), juce::Justification::centredRight);
+            4.0f,
+            static_cast<float>(rightTopBarBounds_.getRight() - tabDockBounds_.getRight()) - 18.0f,
+            42.0f);
+        if (rokajWordmarkImg_.isValid())
+        {
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            const auto wmBox = brandArea.withHeight(26.0f);
+            g.drawImage(
+                rokajWordmarkImg_,
+                wmBox,
+                juce::RectanglePlacement::xRight | juce::RectanglePlacement::yMid | juce::RectanglePlacement::onlyReduceInSize);
+        }
+        else
+        {
+            g.setColour(juce::Colour(0xff2c333d));
+            g.setFont(juce::Font(juce::FontOptions(20.0f, juce::Font::bold)));
+            g.drawText("rokaj", brandArea.withHeight(22.0f), juce::Justification::centredRight);
+        }
         g.setColour(juce::Colour(0xff525b68));
-        g.setFont(juce::Font(juce::FontOptions(11.5f)));
-        g.drawText("Version 2.0 · Win11", brandArea.withTrimmedTop(21.0f), juce::Justification::centredRight);
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.drawText(
+            juce::String::fromUTF8("Version 2.0 \xc2\xb7 Win11"),
+            brandArea.withTrimmedTop(26.0f),
+            juce::Justification::centredRight);
 
         // Curved Brushed Silver LCD Surround + Deep Dark Inner Glass Bezel
         const auto outer = lcdBezelOuterBounds_.toFloat();

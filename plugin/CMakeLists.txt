@@ -23,6 +23,7 @@ juce_add_plugin(Rokaj
 juce_add_binary_data(RokajAssets
     SOURCES
         "${CMAKE_SOURCE_DIR}/assets/rokaj_icon.png"
+        "${CMAKE_SOURCE_DIR}/assets/rokaj_wordmark.png"
 )
 
 target_sources(Rokaj

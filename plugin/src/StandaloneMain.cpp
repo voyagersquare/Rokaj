@@ -25,6 +25,11 @@ juce::Image loadRokajEmblemImage()
     return juce::ImageCache::getFromMemory(BinaryData::rokaj_icon_png, BinaryData::rokaj_icon_pngSize);
 }
 
+juce::Image loadRokajWordmarkImage()
+{
+    return juce::ImageCache::getFromMemory(BinaryData::rokaj_wordmark_png, BinaryData::rokaj_wordmark_pngSize);
+}
+
 // Frameless dark-studio Splash Screen featuring the circular ROKAJ emblem
 class RokajSplashScreen final : public juce::Component,
                                 private juce::Timer
@@ -110,7 +115,7 @@ public:
         g.setColour(rokaj::ui::colours::textPrimary);
         g.setFont(juce::Font(juce::FontOptions(14.5f, juce::Font::bold)));
         g.drawText(
-            "SAMPLER  ·  SEQUENCER  ·  ARPEX SYNTH",
+            juce::String::fromUTF8("SAMPLER  \xc2\xb7  SEQUENCER  \xc2\xb7  ARPEX SYNTH"),
             static_cast<int>(bounds.getX() + 16.0f),
             static_cast<int>(textTop),
             static_cast<int>(bounds.getWidth() - 32.0f),
@@ -120,7 +125,7 @@ public:
         g.setColour(rokaj::ui::colours::textMuted);
         g.setFont(juce::Font(juce::FontOptions(11.5f)));
         g.drawText(
-            "Version " + juce::String(JucePlugin_VersionString) + "  ·  Windows 11 x64  ·  VoyagerSquare",
+            "Version " + juce::String(JucePlugin_VersionString) + juce::String::fromUTF8("  \xc2\xb7  Windows 11 x64  \xc2\xb7  VoyagerSquare"),
             static_cast<int>(bounds.getX() + 16.0f),
             static_cast<int>(textTop + 22.0f),
             static_cast<int>(bounds.getWidth() - 32.0f),
@@ -551,8 +556,10 @@ public:
         , pluginHolder(std::move(pluginHolderIn))
         , onRequestExit_(std::move(onRequestExitIn))
     {
+        windowLookAndFeel_.setTitleBarWordmark(loadRokajWordmarkImage());
         setLookAndFeel(&windowLookAndFeel_);
         setUsingNativeTitleBar(false);
+        setTitleBarHeight(30);
         if (const auto icon = loadRokajEmblemImage(); icon.isValid())
             setIcon(icon);
         setTitleBarButtonsRequired(

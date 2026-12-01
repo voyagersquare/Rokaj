@@ -352,6 +352,85 @@ public:
         g.setFont(getMenuBarFont(menuBar, itemIndex, itemText));
         g.drawFittedText(itemText, 0, 0, width, height, juce::Justification::centred, 1);
     }
+
+    void setTitleBarWordmark(juce::Image wordmark)
+    {
+        titleBarWordmark_ = std::move(wordmark);
+    }
+
+    void drawDocumentWindowTitleBar(
+        juce::DocumentWindow& window,
+        juce::Graphics& g,
+        int w,
+        int h,
+        int titleSpaceX,
+        int titleSpaceW,
+        const juce::Image* icon,
+        bool drawTitleTextOnLeft) override
+    {
+        if (w * h == 0)
+            return;
+
+        const bool isActive = window.isActiveWindow();
+        const juce::ColourGradient barGrad(
+            isActive ? juce::Colour(0xff232a36) : juce::Colour(0xff1b212b), 0.0f, 0.0f,
+            isActive ? juce::Colour(0xff151a23) : juce::Colour(0xff12161d), 0.0f, static_cast<float>(h),
+            false);
+        g.setGradientFill(barGrad);
+        g.fillRect(0, 0, w, h);
+
+        g.setColour(colours::borderDark);
+        g.drawHorizontalLine(h - 1, 0.0f, static_cast<float>(w));
+
+        // Crisp circular ROKAJ icon in the top-left corner of the window
+        int iconRight = 8;
+        if (icon != nullptr && icon->isValid())
+        {
+            const float iconSize = std::max(16.0f, static_cast<float>(h) - 6.0f);
+            const juce::Rectangle<float> iconRect(8.0f, (static_cast<float>(h) - iconSize) * 0.5f, iconSize, iconSize);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(*icon, iconRect, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+            iconRight = static_cast<int>(iconRect.getRight()) + 8;
+        }
+
+        const int contentLeft = std::max(titleSpaceX, iconRight);
+        const int contentRight = std::min(w - 8, titleSpaceX + titleSpaceW);
+        const int contentW = std::max(0, contentRight - contentLeft);
+
+        // Use the extracted ROKAJ comic wordmark as the main window title
+        if (window.getName() == "Rokaj" && titleBarWordmark_.isValid() && contentW > 20)
+        {
+            const float targetH = std::max(16.0f, static_cast<float>(h) - 4.0f);
+            const float aspect = static_cast<float>(titleBarWordmark_.getWidth())
+                / std::max(1.0f, static_cast<float>(titleBarWordmark_.getHeight()));
+            const float targetW = std::min(static_cast<float>(contentW), targetH * aspect);
+            const float x = drawTitleTextOnLeft
+                ? static_cast<float>(contentLeft)
+                : (static_cast<float>(w) - targetW) * 0.5f;
+            const float y = (static_cast<float>(h) - targetH) * 0.5f;
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(
+                titleBarWordmark_,
+                juce::Rectangle<float>(x, y, targetW, targetH),
+                juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+            return;
+        }
+
+        // Fallback text title for secondary dialogs (Audio Settings, MIDI Settings, Export, etc.)
+        g.setColour(colours::textPrimary.withAlpha(isActive ? 0.95f : 0.65f));
+        g.setFont(juce::Font(juce::FontOptions(static_cast<float>(h) * 0.56f, juce::Font::bold)));
+        g.drawFittedText(
+            window.getName(),
+            contentLeft,
+            0,
+            contentW,
+            h,
+            drawTitleTextOnLeft ? juce::Justification::centredLeft : juce::Justification::centred,
+            1);
+    }
+
+private:
+    juce::Image titleBarWordmark_;
 };
 
 } // namespace rokaj::ui
