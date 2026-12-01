@@ -1310,7 +1310,7 @@ void RokajAudioProcessorEditor::openSaveProjectDialog()
 {
     fileChooser_ = std::make_unique<juce::FileChooser>(
         "Save Rokaj Project",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("MyBeat.rokaj"),
+        rokaj::io::FavoritesManager::getProjectsDirectory().getChildFile("MyBeat.rokaj"),
         "*.rokaj");
 
     fileChooser_->launchAsync(
@@ -1330,7 +1330,7 @@ void RokajAudioProcessorEditor::openLoadProjectDialog()
 {
     fileChooser_ = std::make_unique<juce::FileChooser>(
         "Open Rokaj Project",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
+        rokaj::io::FavoritesManager::getProjectsDirectory(),
         "*.rokaj");
 
     fileChooser_->launchAsync(

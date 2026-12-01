@@ -39,6 +39,9 @@ public:
 
     [[nodiscard]] const std::vector<FavoriteItem>& getItems() const noexcept { return items_; }
     [[nodiscard]] static juce::File getAppDataDirectory();
+    [[nodiscard]] static juce::File getUserDocumentsDirectory();
+    [[nodiscard]] static juce::File getProjectsDirectory();
+    [[nodiscard]] static juce::File getExportsDirectory();
 
 private:
     [[nodiscard]] static juce::File getFavoritesFile();

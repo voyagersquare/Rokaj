@@ -1,4 +1,5 @@
 #include "ExportDialogComponent.h"
+#include "../FavoritesManager.h"
 #include "RokajLookAndFeel.h"
 
 namespace rokaj::ui
@@ -30,7 +31,7 @@ ExportDialogComponent::ExportDialogComponent(RokajAudioProcessor& processor)
         const auto cur = juce::File(outputPathEdit_.getText());
         const auto dir = cur.getParentDirectory().isDirectory()
             ? cur.getParentDirectory()
-            : juce::File::getSpecialLocation(juce::File::userDesktopDirectory);
+            : rokaj::io::FavoritesManager::getExportsDirectory();
         juce::String base = "RokajPattern";
         if (sourceCombo_.getSelectedId() == 2) base = "RokajSong";
         else if (sourceCombo_.getSelectedId() == 3) base = "RokajPad";
@@ -116,7 +117,7 @@ ExportDialogComponent::ExportDialogComponent(RokajAudioProcessor& processor)
     styleLabel(outputLabel_, "Output File:", 13.0f, true);
     addAndMakeVisible(outputLabel_);
 
-    const auto defaultFile = juce::File::getSpecialLocation(juce::File::userDesktopDirectory)
+    const auto defaultFile = rokaj::io::FavoritesManager::getExportsDirectory()
         .getChildFile(processor_.isSongModeEnabled() ? "RokajSong.wav" : "RokajPattern.wav");
     outputPathEdit_.setText(defaultFile.getFullPathName(), false);
     outputPathEdit_.setFont(juce::Font(juce::FontOptions(13.0f)));

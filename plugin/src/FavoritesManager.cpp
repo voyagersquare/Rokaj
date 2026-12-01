@@ -18,6 +18,30 @@ juce::File FavoritesManager::getAppDataDirectory()
     return dir;
 }
 
+juce::File FavoritesManager::getUserDocumentsDirectory()
+{
+    auto dir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Rokaj");
+    if (!dir.exists())
+        (void) dir.createDirectory();
+    return dir;
+}
+
+juce::File FavoritesManager::getProjectsDirectory()
+{
+    auto dir = getUserDocumentsDirectory().getChildFile("Projects");
+    if (!dir.exists())
+        (void) dir.createDirectory();
+    return dir;
+}
+
+juce::File FavoritesManager::getExportsDirectory()
+{
+    auto dir = getUserDocumentsDirectory().getChildFile("Exports");
+    if (!dir.exists())
+        (void) dir.createDirectory();
+    return dir;
+}
+
 juce::File FavoritesManager::getFavoritesFile()
 {
     return getAppDataDirectory().getChildFile("favorites.json");

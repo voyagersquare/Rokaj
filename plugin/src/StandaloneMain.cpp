@@ -660,6 +660,10 @@ public:
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty())
             return;
 
+        // Ensure Rokaj's dedicated folders in Documents (Documents/Rokaj/Projects & Exports) exist
+        (void) rokaj::io::FavoritesManager::getProjectsDirectory();
+        (void) rokaj::io::FavoritesManager::getExportsDirectory();
+
         auto holder = std::make_unique<juce::StandalonePluginHolder>(
             appProperties_.getUserSettings(),
             false,
@@ -782,7 +786,7 @@ private:
 
             saveFileChooser_ = std::make_unique<juce::FileChooser>(
                 "Save Rokaj Project",
-                juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("MyBeat.rokaj"),
+                rokaj::io::FavoritesManager::getProjectsDirectory().getChildFile("MyBeat.rokaj"),
                 "*.rokaj");
 
             saveFileChooser_->launchAsync(
