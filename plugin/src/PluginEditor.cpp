@@ -445,7 +445,8 @@ void RokajAudioProcessorEditor::parentHierarchyChanged()
                 | juce::DocumentWindow::maximiseButton
                 | juce::DocumentWindow::closeButton,
             false);
-        dw->setResizable(true, true);
+        if (!dw->isResizable() && dw->getWidth() > 0 && dw->getHeight() > 0)
+            dw->setResizable(true, true);
     }
 }
 

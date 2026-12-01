@@ -373,6 +373,10 @@ public:
         if (auto* mb = getMenuBarComponent())
             mb->setWantsKeyboardFocus(false);
 
+        setResizeLimits(1240, 760, 4096, 2560);
+
+        int desiredW = 1630;
+        int desiredH = 950;
         if (pluginHolder != nullptr && pluginHolder->processor != nullptr)
         {
             juce::AudioProcessorEditor* ed = pluginHolder->processor->hasEditor()
@@ -380,10 +384,18 @@ public:
                 : new juce::GenericAudioProcessorEditor(*pluginHolder->processor);
 
             if (ed != nullptr)
+            {
+                if (ed->getWidth() >= 1240 && ed->getHeight() >= 760)
+                {
+                    desiredW = ed->getWidth();
+                    desiredH = ed->getHeight();
+                }
                 setContentOwned(ed, true);
+            }
         }
 
         setResizable(true, true);
+        setContentComponentSize(desiredW, desiredH);
 
         bool restoredPos = false;
         if (pluginHolder != nullptr && pluginHolder->settings != nullptr)
@@ -392,7 +404,10 @@ public:
             const int savedY = pluginHolder->settings->getIntValue("windowY", -100000);
             if (savedX > -50000 && savedY > -50000)
             {
-                setTopLeftPosition(savedX, savedY);
+                const auto totalArea = juce::Desktop::getInstance().getDisplays().getTotalBounds(true);
+                const int clampedX = std::clamp(savedX, totalArea.getX(), std::max(totalArea.getX(), totalArea.getRight() - 200));
+                const int clampedY = std::clamp(savedY, totalArea.getY(), std::max(totalArea.getY(), totalArea.getBottom() - 120));
+                setTopLeftPosition(clampedX, clampedY);
                 restoredPos = true;
             }
         }
