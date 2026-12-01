@@ -501,7 +501,7 @@ void PadGridComponent::itemDropped(const SourceDetails& dragSourceDetails)
     }
     else if (desc.startsWith(drag::kBuiltInInstPrefix))
     {
-        changed = processor_.getPluginHost().loadBuiltInArpexToPad(padIdx, 0);
+        changed = processor_.getPluginHost().loadBuiltInArpexToPad(padIdx);
         if (changed)
             processor_.getPluginHost().openPadInstrumentEditor(padIdx);
     }
@@ -668,7 +668,7 @@ void PadGridComponent::showPadContextMenu(std::size_t padIndex)
                 repaint();
                 break;
             case 9:
-                if (processor_.getPluginHost().loadBuiltInArpexToPad(padIndex, 0))
+                if (processor_.getPluginHost().loadBuiltInArpexToPad(padIndex))
                 {
                     processor_.getPluginHost().openPadInstrumentEditor(padIndex);
                     if (onSamplesChanged)

@@ -134,7 +134,7 @@ float ArpexEngine::AdsrState::next(const ArpexAdsr& cfg, double sampleRate) noex
 
 ArpexEngine::ArpexEngine()
 {
-    params_ = getArpexFactoryPreset(0);
+    params_ = getArpexEmptyPatch();
     prepare(48000.0, 512);
 }
 
@@ -243,6 +243,12 @@ void ArpexEngine::setParams(const ArpexParams& params) noexcept
     params_ = params;
     params_.sanitize();
 
+    if (!params_.presetLoaded)
+    {
+        allNotesOff();
+        return;
+    }
+
     if (wasLatch && !params_.arp.latch)
     {
         latchedCount_ = 0;
@@ -300,6 +306,8 @@ int ArpexEngine::getActiveVoiceCount() const noexcept
 
 void ArpexEngine::noteOn(int midiNote, float velocity) noexcept
 {
+    if (!params_.presetLoaded)
+        return;
     const int clampedNote = std::clamp(midiNote, 0, 127);
     const float clampedVel = std::clamp(velocity, 0.05f, 1.0f);
 
@@ -1262,6 +1270,15 @@ void ArpexEngine::process(float* outL, float* outR, std::size_t numSamples) noex
 {
     if (outL == nullptr || outR == nullptr || numSamples == 0)
         return;
+
+    if (!params_.presetLoaded)
+    {
+        std::fill_n(outL, numSamples, 0.0f);
+        std::fill_n(outR, numSamples, 0.0f);
+        currentArpStepAtomic_.store(-1, std::memory_order_relaxed);
+        arpRunningAtomic_.store(false, std::memory_order_relaxed);
+        return;
+    }
 
     for (std::size_t i = 0; i < numSamples; ++i)
     {

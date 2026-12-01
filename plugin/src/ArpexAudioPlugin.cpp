@@ -68,13 +68,21 @@ void varToAdsr(const juce::var& v, rokaj::dsp::ArpexAdsr& env)
 
 } // namespace
 
-ArpexAudioPlugin::ArpexAudioPlugin(std::size_t initialPresetIndex)
+ArpexAudioPlugin::ArpexAudioPlugin(int initialPresetIndex)
     : juce::AudioPluginInstance(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
     const std::size_t count = rokaj::dsp::getArpexFactoryPresetCount();
-    const std::size_t clamped = count > 0 ? (initialPresetIndex % count) : 0;
-    currentProgram_ = static_cast<int>(clamped);
-    uiParams_ = rokaj::dsp::getArpexFactoryPreset(clamped);
+    if (initialPresetIndex >= 0 && count > 0)
+    {
+        const std::size_t clamped = static_cast<std::size_t>(initialPresetIndex) % count;
+        currentProgram_ = static_cast<int>(clamped);
+        uiParams_ = rokaj::dsp::getArpexFactoryPreset(clamped);
+    }
+    else
+    {
+        currentProgram_ = -1;
+        uiParams_ = rokaj::dsp::getArpexEmptyPatch();
+    }
     pendingParams_ = uiParams_;
     engine_.setParams(uiParams_);
 }
@@ -130,6 +138,13 @@ void ArpexAudioPlugin::setParams(const rokaj::dsp::ArpexParams& params)
     paramsDirty_ = true;
 }
 
+void ArpexAudioPlugin::loadEmptyPatch()
+{
+    currentProgram_ = -1;
+    setParams(rokaj::dsp::getArpexEmptyPatch());
+    enqueueUiAllNotesOff();
+}
+
 void ArpexAudioPlugin::loadFactoryPreset(std::size_t presetIndex)
 {
     const std::size_t count = rokaj::dsp::getArpexFactoryPresetCount();
@@ -137,7 +152,9 @@ void ArpexAudioPlugin::loadFactoryPreset(std::size_t presetIndex)
         return;
     const std::size_t idx = presetIndex % count;
     currentProgram_ = static_cast<int>(idx);
-    setParams(rokaj::dsp::getArpexFactoryPreset(idx));
+    auto preset = rokaj::dsp::getArpexFactoryPreset(idx);
+    preset.presetLoaded = true;
+    setParams(preset);
 }
 
 void ArpexAudioPlugin::applyArpPatternPreset(std::size_t patternIndex)
@@ -255,6 +272,7 @@ juce::var ArpexAudioPlugin::toJsonVar() const
     const auto p = getParamsCopy();
     auto* root = new juce::DynamicObject();
     root->setProperty("version", 1);
+    root->setProperty("presetLoaded", p.presetLoaded);
     root->setProperty("presetName", juce::String(p.presetName));
     root->setProperty("category", juce::String(p.category));
     root->setProperty("programIndex", currentProgram_);
@@ -329,6 +347,7 @@ bool ArpexAudioPlugin::fromJsonVar(const juce::var& v)
         return false;
 
     rokaj::dsp::ArpexParams p = rokaj::dsp::getArpexFactoryPreset(0);
+    if (root->hasProperty("presetLoaded"))   p.presetLoaded = static_cast<bool>(root->getProperty("presetLoaded"));
     if (root->hasProperty("presetName"))     p.presetName = root->getProperty("presetName").toString().toStdString();
     if (root->hasProperty("category"))       p.category = root->getProperty("category").toString().toStdString();
     if (root->hasProperty("programIndex"))   currentProgram_ = static_cast<int>(root->getProperty("programIndex"));

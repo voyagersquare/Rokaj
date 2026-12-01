@@ -812,9 +812,11 @@ void RokajAudioProcessor::toggleTransportPlay()
     if (uiSeqRecording_)
         return;
 
-    auto padHasContent = [this](std::size_t padIdx) {
+    // Only auto-audition audio sample pads (never synth/VSTi pads) when pressing Play on an empty pattern,
+    // so instruments remain completely silent until notes are entered in the Piano Roll / Sequencer or played live.
+    auto padHasSample = [this](std::size_t padIdx) {
         const auto s = getPadSampleCopy(padIdx);
-        return (s && !s->empty()) || pluginHost_.getPadInstrumentInfo(padIdx).loaded;
+        return (s && !s->empty());
     };
 
     const std::size_t activePat = std::min(uiActivePattern_, rokaj::dsp::kNumPatterns - 1);
@@ -829,7 +831,7 @@ void RokajAudioProcessor::toggleTransportPlay()
 
     // 1. If the selected pad has LOOP enabled in the Sample view, play/loop it independently
     //    of whether the step sequencer has notes entered or not!
-    if (selectedPadLoops && padHasContent(selectedPad))
+    if (selectedPadLoops && padHasSample(selectedPad))
     {
         const auto& evs = uiPatterns_[activePat].events;
         const bool alreadyHasStepInPattern = !patternEmpty && std::any_of(evs.begin(), evs.end(), [selectedPad](const rokaj::dsp::SeqEvent& e) {
@@ -840,18 +842,18 @@ void RokajAudioProcessor::toggleTransportPlay()
         return;
     }
 
-    // 2. If the active pattern/song has no programmed notes yet, immediately audition the selected (or first loaded) pad.
+    // 2. If the active pattern/song has no programmed notes yet, immediately audition the selected (or first loaded) sample pad.
     if (!patternEmpty)
         return;
 
     std::size_t targetPad = selectedPad;
-    if (!padHasContent(targetPad))
+    if (!padHasSample(targetPad))
     {
         bool found = false;
         const std::size_t bankStart = getActiveBank() * rokaj::dsp::kPadsPerBank;
         for (std::size_t i = 0; i < rokaj::dsp::kPadsPerBank; ++i)
         {
-            if (padHasContent(bankStart + i))
+            if (padHasSample(bankStart + i))
             {
                 targetPad = bankStart + i;
                 found = true;
@@ -862,7 +864,7 @@ void RokajAudioProcessor::toggleTransportPlay()
         {
             for (std::size_t i = 0; i < rokaj::dsp::kTotalPads; ++i)
             {
-                if (padHasContent(i))
+                if (padHasSample(i))
                 {
                     targetPad = i;
                     found = true;

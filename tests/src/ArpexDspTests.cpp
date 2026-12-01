@@ -192,3 +192,32 @@ TEST_CASE("Arpex Chord Gate mode triggers multiple voices simultaneously", "[arp
     REQUIRE(stats.allFinite);
     REQUIRE(engine.getActiveVoiceCount() >= 3);
 }
+
+TEST_CASE("Arpex starts empty and remains completely silent until a preset is selected", "[arpex]")
+{
+    ArpexEngine engine;
+    engine.prepare(48000.0, 256);
+    engine.setBpm(128.0);
+
+    // Default engine state is Empty (no preset loaded)
+    REQUIRE_FALSE(engine.getParams().presetLoaded);
+
+    // Even if MIDI Note-On arrives, Empty Arpex produces zero audio and does not start arpeggiator
+    engine.noteOn(60, 0.95f);
+    engine.noteOn(64, 0.90f);
+    const auto silentStats = renderEngine(engine, 4096);
+    REQUIRE(silentStats.allFinite);
+    REQUIRE(silentStats.peakL == 0.0f);
+    REQUIRE(silentStats.peakR == 0.0f);
+    REQUIRE_FALSE(engine.isArpRunning());
+    REQUIRE(engine.getCurrentArpStep() == -1);
+
+    // Once user selects a factory preset, Arpex immediately plays normally
+    engine.setParams(getArpexFactoryPreset(0));
+    REQUIRE(engine.getParams().presetLoaded);
+    engine.noteOn(60, 0.95f);
+    const auto activeStats = renderEngine(engine, 4096);
+    REQUIRE(activeStats.allFinite);
+    REQUIRE(activeStats.peakL > 0.01f);
+    REQUIRE(activeStats.peakR > 0.01f);
+}

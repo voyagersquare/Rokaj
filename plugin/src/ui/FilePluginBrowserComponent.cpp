@@ -578,7 +578,7 @@ void FilePluginBrowserComponent::listBoxItemDoubleClicked(int row, const juce::M
         }
 
         case EntryKind::BuiltInInstrument:
-            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad))
             {
                 processor_.getPluginHost().openPadInstrumentEditor(pad);
                 if (onDataChanged)
@@ -760,7 +760,7 @@ void FilePluginBrowserComponent::showEntryContextMenu(const BrowserEntry& entry)
         }
         if (choice == 41)
         {
-            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+            if (processor_.getPluginHost().loadBuiltInArpexToPad(pad))
             {
                 processor_.getPluginHost().openPadInstrumentEditor(pad);
                 if (onDataChanged)

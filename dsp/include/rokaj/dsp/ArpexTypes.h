@@ -229,6 +229,7 @@ struct ArpexAdsr
 
 struct ArpexParams
 {
+    bool presetLoaded = true;
     std::string presetName = "Euphoric Supersaw Arp";
     std::string category = "EDM / Trance";
 

@@ -82,7 +82,7 @@ public:
     [[nodiscard]] int findFirstEmptyFxSlot(std::size_t padIndex) const;
 
     // Per-Pad Instrument Slot (Slot 1: Built-In Arpex Synth or VST3 Instrument) API (message thread)
-    bool loadBuiltInArpexToPad(std::size_t padIndex, std::size_t initialPresetIndex = 0);
+    bool loadBuiltInArpexToPad(std::size_t padIndex, int initialPresetIndex = -1);
     bool loadVst3InstrumentToPad(std::size_t padIndex, const juce::PluginDescription& desc, juce::String& outError);
     void setPadInstrumentBypassed(std::size_t padIndex, bool bypassed);
     void clearPadInstrument(std::size_t padIndex);

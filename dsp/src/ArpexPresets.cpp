@@ -1173,4 +1173,27 @@ ArpexParams getArpexFactoryPreset(std::size_t index)
     return all[index % all.size()];
 }
 
+ArpexParams getArpexEmptyPatch()
+{
+    ArpexParams p {};
+    p.presetLoaded = false;
+    p.presetName = "-- Empty (Select Preset) --";
+    p.category = "Empty";
+    p.osc1.enabled = false;
+    p.osc1.level = 0.0f;
+    p.osc2.enabled = false;
+    p.osc2.level = 0.0f;
+    p.subLevel = 0.0f;
+    p.noiseLevel = 0.0f;
+    p.chorusMix = 0.0f;
+    p.delayMix = 0.0f;
+    p.reverbMix = 0.0f;
+    p.arp.enabled = false;
+    p.arp.latch = false;
+    for (auto& s : p.arp.steps)
+        s.active = false;
+    p.sanitize();
+    return p;
+}
+
 } // namespace rokaj::dsp

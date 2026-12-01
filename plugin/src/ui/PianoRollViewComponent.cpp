@@ -206,7 +206,7 @@ PianoRollViewComponent::PianoRollViewComponent(RokajAudioProcessor& processor)
             [this, pad, insts](int choice) {
                 if (choice == 1000)
                 {
-                    if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+                    if (processor_.getPluginHost().loadBuiltInArpexToPad(pad))
                     {
                         processor_.getPluginHost().openPadInstrumentEditor(pad);
                         syncFromProcessor();

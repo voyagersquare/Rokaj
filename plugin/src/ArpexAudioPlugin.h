@@ -16,7 +16,7 @@ inline constexpr const char* kArpexBuiltInName = "Arpex (Arp Lead Synth)";
 class ArpexAudioPlugin final : public juce::AudioPluginInstance
 {
 public:
-    explicit ArpexAudioPlugin(std::size_t initialPresetIndex = 0);
+    explicit ArpexAudioPlugin(int initialPresetIndex = -1);
     ~ArpexAudioPlugin() override = default;
 
     // juce::AudioPluginInstance
@@ -52,6 +52,7 @@ public:
 
     [[nodiscard]] rokaj::dsp::ArpexParams getParamsCopy() const;
     void setParams(const rokaj::dsp::ArpexParams& params);
+    void loadEmptyPatch();
     void loadFactoryPreset(std::size_t presetIndex);
     void applyArpPatternPreset(std::size_t patternIndex);
 

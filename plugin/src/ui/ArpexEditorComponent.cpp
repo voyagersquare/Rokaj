@@ -678,14 +678,16 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
         const int count = static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount());
         if (count <= 0) return;
         const int cur = plugin_.getCurrentProgram();
-        plugin_.loadFactoryPreset(static_cast<std::size_t>((cur - 1 + count) % count));
+        const int target = (cur < 0) ? (count - 1) : ((cur - 1 + count) % count);
+        plugin_.loadFactoryPreset(static_cast<std::size_t>(target));
         syncUiFromPlugin();
     };
     nextPresetBtn_.onClick = [this] {
         const int count = static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount());
         if (count <= 0) return;
         const int cur = plugin_.getCurrentProgram();
-        plugin_.loadFactoryPreset(static_cast<std::size_t>((cur + 1) % count));
+        const int target = (cur < 0) ? 0 : ((cur + 1) % count);
+        plugin_.loadFactoryPreset(static_cast<std::size_t>(target));
         syncUiFromPlugin();
     };
     addAndMakeVisible(prevPresetBtn_);
@@ -698,7 +700,12 @@ ArpexEditorComponent::ArpexEditorComponent(rokaj::host::ArpexAudioPlugin& plugin
     presetCombo_.onChange = [this] {
         if (suppressCallbacks_) return;
         const int id = presetCombo_.getSelectedId();
-        if (id >= 1)
+        if (id == 9999)
+        {
+            plugin_.loadEmptyPatch();
+            syncUiFromPlugin();
+        }
+        else if (id >= 1)
         {
             plugin_.loadFactoryPreset(static_cast<std::size_t>(id - 1));
             syncUiFromPlugin();
@@ -1042,6 +1049,8 @@ void ArpexEditorComponent::populatePresetCombo()
 {
     suppressCallbacks_ = true;
     presetCombo_.clear(juce::dontSendNotification);
+    presetCombo_.addItem("-- Empty (Select Preset) --", 9999);
+    presetCombo_.addSeparator();
     const auto& all = rokaj::dsp::getArpexFactoryPresets();
     for (std::size_t i = 0; i < all.size(); ++i)
     {
@@ -1053,11 +1062,14 @@ void ArpexEditorComponent::populatePresetCombo()
         presetCombo_.addItem(tag + juce::String(all[i].presetName), static_cast<int>(i + 1));
     }
 
-    const int curProg = plugin_.getCurrentProgram() + 1;
-    if (presetCombo_.indexOfItemId(curProg) >= 0)
-        presetCombo_.setSelectedId(curProg, juce::dontSendNotification);
-    else if (presetCombo_.getNumItems() > 0)
-        presetCombo_.setSelectedItemIndex(0, juce::dontSendNotification);
+    const auto currentParams = plugin_.getParamsCopy();
+    const int curProg = plugin_.getCurrentProgram();
+    if (!currentParams.presetLoaded || curProg < 0)
+        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
+    else if (presetCombo_.indexOfItemId(curProg + 1) >= 0)
+        presetCombo_.setSelectedId(curProg + 1, juce::dontSendNotification);
+    else
+        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
 
     auto styleCat = [](juce::TextButton& b, bool active) {
         b.setColour(juce::TextButton::buttonColourId, active ? kSynthCyan : juce::Colour(0xff1e2736));
@@ -1076,9 +1088,20 @@ void ArpexEditorComponent::syncUiFromPlugin()
     suppressCallbacks_ = true;
     params_ = plugin_.getParamsCopy();
 
-    const int progId = plugin_.getCurrentProgram() + 1;
-    if (presetCombo_.indexOfItemId(progId) >= 0)
-        presetCombo_.setSelectedId(progId, juce::dontSendNotification);
+    const int curProg = plugin_.getCurrentProgram();
+    if (!params_.presetLoaded || curProg < 0)
+    {
+        presetCombo_.setSelectedId(9999, juce::dontSendNotification);
+        presetCombo_.setColour(juce::ComboBox::textColourId, kSynthAmber);
+        presetCombo_.setColour(juce::ComboBox::outlineColourId, kSynthAmber.withAlpha(0.55f));
+    }
+    else
+    {
+        if (presetCombo_.indexOfItemId(curProg + 1) >= 0)
+            presetCombo_.setSelectedId(curProg + 1, juce::dontSendNotification);
+        presetCombo_.setColour(juce::ComboBox::textColourId, kSynthCyan.brighter(0.25f));
+        presetCombo_.setColour(juce::ComboBox::outlineColourId, kSynthCyan.withAlpha(0.55f));
+    }
 
     arpPowerBtn_.setToggleState(params_.arp.enabled, juce::dontSendNotification);
     latchBtn_.setToggleState(params_.arp.latch, juce::dontSendNotification);
@@ -1191,6 +1214,9 @@ void ArpexEditorComponent::resetArpSteps()
 
 void ArpexEditorComponent::triggerAuditionChord(const std::initializer_list<int>& notes)
 {
+    if (!params_.presetLoaded)
+        return;
+
     // Auto-enable Latch so clicking a chord immediately plays a live Nexus-style audition loop!
     if (!params_.arp.latch)
     {

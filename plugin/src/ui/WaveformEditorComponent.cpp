@@ -393,7 +393,7 @@ void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce:
             }
             if (choice == 100)
             {
-                if (h.loadBuiltInArpexToPad(padIndex, 0))
+                if (h.loadBuiltInArpexToPad(padIndex))
                 {
                     h.openPadInstrumentEditor(padIndex);
                     syncFromSelectedPad();
@@ -403,7 +403,7 @@ void WaveformEditorComponent::showInstrumentSlotMenu(std::size_t padIndex, juce:
             }
             if (choice >= 101 && choice < 101 + static_cast<int>(rokaj::dsp::getArpexFactoryPresetCount()))
             {
-                if (h.loadBuiltInArpexToPad(padIndex, static_cast<std::size_t>(choice - 101)))
+                if (h.loadBuiltInArpexToPad(padIndex, choice - 101))
                 {
                     h.openPadInstrumentEditor(padIndex);
                     syncFromSelectedPad();
@@ -1228,7 +1228,7 @@ void WaveformEditorComponent::itemDropped(const SourceDetails& dragSourceDetails
     }
     else if (desc.startsWith(drag::kBuiltInInstPrefix))
     {
-        if (processor_.getPluginHost().loadBuiltInArpexToPad(pad, 0))
+        if (processor_.getPluginHost().loadBuiltInArpexToPad(pad))
         {
             processor_.getPluginHost().openPadInstrumentEditor(pad);
             syncFromSelectedPad();

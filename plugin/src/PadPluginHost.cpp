@@ -927,7 +927,7 @@ int PadPluginHost::findFirstEmptyFxSlot(std::size_t padIndex) const
     return 0;
 }
 
-bool PadPluginHost::loadBuiltInArpexToPad(std::size_t padIndex, std::size_t initialPresetIndex)
+bool PadPluginHost::loadBuiltInArpexToPad(std::size_t padIndex, int initialPresetIndex)
 {
     if (padIndex >= rokaj::dsp::kTotalPads)
         return false;
@@ -1117,7 +1117,7 @@ bool PadPluginHost::restorePadArpexState(std::size_t padIndex, const juce::var& 
     if (padIndex >= rokaj::dsp::kTotalPads || state.isVoid() || state.isUndefined())
         return false;
 
-    if (!loadBuiltInArpexToPad(padIndex, 0))
+    if (!loadBuiltInArpexToPad(padIndex, -1))
         return false;
 
     std::shared_ptr<juce::AudioPluginInstance> instance;
