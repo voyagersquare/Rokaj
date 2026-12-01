@@ -2,11 +2,13 @@
 
 #if JucePlugin_Build_Standalone
 
+#include "BinaryData.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "ui/RokajLookAndFeel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -17,6 +19,195 @@
 
 namespace
 {
+
+juce::Image loadRokajEmblemImage()
+{
+    return juce::ImageCache::getFromMemory(BinaryData::rokaj_icon_png, BinaryData::rokaj_icon_pngSize);
+}
+
+// Frameless dark-studio Splash Screen featuring the circular ROKAJ emblem
+class RokajSplashScreen final : public juce::Component,
+                                private juce::Timer
+{
+public:
+    explicit RokajSplashScreen(std::function<void()> onFinishedIn)
+        : emblem_(loadRokajEmblemImage())
+        , onFinished_(std::move(onFinishedIn))
+        , startTimeMs_(juce::Time::getMillisecondCounterHiRes())
+    {
+        setOpaque(false);
+        setAlwaysOnTop(true);
+        setSize(460, 520);
+
+        if (const auto* disp = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            setCentrePosition(disp->userBounds.getCentre().roundToInt());
+
+        addToDesktop(juce::ComponentPeer::windowIsTemporary | juce::ComponentPeer::windowHasDropShadow);
+        setVisible(true);
+        toFront(false);
+        startTimerHz(60);
+    }
+
+    ~RokajSplashScreen() override
+    {
+        stopTimer();
+        removeFromDesktop();
+    }
+
+    void markAppReady()
+    {
+        appReady_ = true;
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        if (appReady_ && !fadingOut_)
+            beginFadeOut();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds().toFloat().reduced(6.0f);
+
+        // Sleek dark-navy rounded card with crisp amber/steel border
+        const juce::ColourGradient bgGrad(
+            juce::Colour(0xff141c2b), bounds.getX(), bounds.getY(),
+            juce::Colour(0xff090d14), bounds.getX(), bounds.getBottom(),
+            false);
+        g.setGradientFill(bgGrad);
+        g.fillRoundedRectangle(bounds, 18.0f);
+
+        // Warm radial orange/navy studio glow behind circular emblem
+        const juce::Point<float> emblemCenter(bounds.getCentreX(), bounds.getY() + 196.0f);
+        juce::ColourGradient glowGrad(
+            juce::Colour(0x66ff8800), emblemCenter.x, emblemCenter.y,
+            juce::Colour(0x00090d14), emblemCenter.x, emblemCenter.y - 195.0f,
+            true);
+        g.setGradientFill(glowGrad);
+        g.fillRoundedRectangle(bounds.reduced(2.0f), 16.0f);
+
+        // Crisp metallic outer frame
+        g.setColour(rokaj::ui::colours::accent.withAlpha(0.65f));
+        g.drawRoundedRectangle(bounds.reduced(0.75f), 18.0f, 1.5f);
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        g.drawRoundedRectangle(bounds.reduced(2.5f), 16.5f, 1.0f);
+
+        // High-res circular ROKAJ fist emblem
+        if (emblem_.isValid())
+        {
+            const float emblemSize = 336.0f;
+            const juce::Rectangle<float> emblemRect(
+                emblemCenter.x - emblemSize * 0.5f,
+                emblemCenter.y - emblemSize * 0.5f,
+                emblemSize,
+                emblemSize);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(emblem_, emblemRect, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+        }
+
+        // Subtitle & Version
+        const float textTop = bounds.getY() + 382.0f;
+        g.setColour(rokaj::ui::colours::textPrimary);
+        g.setFont(juce::Font(juce::FontOptions(14.5f, juce::Font::bold)));
+        g.drawText(
+            "SAMPLER  ·  SEQUENCER  ·  ARPEX SYNTH",
+            static_cast<int>(bounds.getX() + 16.0f),
+            static_cast<int>(textTop),
+            static_cast<int>(bounds.getWidth() - 32.0f),
+            22,
+            juce::Justification::centred);
+
+        g.setColour(rokaj::ui::colours::textMuted);
+        g.setFont(juce::Font(juce::FontOptions(11.5f)));
+        g.drawText(
+            "Version " + juce::String(JucePlugin_VersionString) + "  ·  Windows 11 x64  ·  VoyagerSquare",
+            static_cast<int>(bounds.getX() + 16.0f),
+            static_cast<int>(textTop + 22.0f),
+            static_cast<int>(bounds.getWidth() - 32.0f),
+            18,
+            juce::Justification::centred);
+
+        // Animated progress bar at bottom
+        const juce::Rectangle<float> barBg(bounds.getX() + 42.0f, bounds.getBottom() - 52.0f, bounds.getWidth() - 84.0f, 8.0f);
+        g.setColour(juce::Colour(0xff1e293b));
+        g.fillRoundedRectangle(barBg, 4.0f);
+
+        const float fillW = std::max(8.0f, barBg.getWidth() * std::clamp(progress_, 0.0f, 1.0f));
+        const juce::ColourGradient barGrad(
+            juce::Colour(0xffff8a00), barBg.getX(), barBg.getY(),
+            rokaj::ui::colours::accentBright, barBg.getX() + fillW, barBg.getY(),
+            false);
+        g.setGradientFill(barGrad);
+        g.fillRoundedRectangle(barBg.getX(), barBg.getY(), fillW, barBg.getHeight(), 4.0f);
+
+        juce::String status = "Initializing Audio & MIDI Engine...";
+        if (progress_ >= 0.85f)
+            status = "Ready — Let's Rokaj!";
+        else if (progress_ >= 0.45f)
+            status = "Loading Arpex Synth & Factory Presets...";
+
+        g.setColour(rokaj::ui::colours::textMuted.withAlpha(0.9f));
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.drawText(
+            status,
+            static_cast<int>(barBg.getX()),
+            static_cast<int>(barBg.getBottom() + 7.0f),
+            static_cast<int>(barBg.getWidth()),
+            16,
+            juce::Justification::centred);
+    }
+
+private:
+    void beginFadeOut()
+    {
+        fadingOut_ = true;
+        fadeStartMs_ = juce::Time::getMillisecondCounterHiRes();
+    }
+
+    void timerCallback() override
+    {
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        const double elapsedMs = nowMs - startTimeMs_;
+
+        if (!fadingOut_)
+        {
+            constexpr double kMinDisplayMs = 1550.0;
+            const float target = appReady_
+                ? std::min(1.0f, static_cast<float>(elapsedMs / kMinDisplayMs))
+                : std::min(0.82f, static_cast<float>(elapsedMs / 1800.0));
+            progress_ = std::max(progress_, target);
+            repaint();
+
+            if (appReady_ && elapsedMs >= kMinDisplayMs)
+                beginFadeOut();
+        }
+        else
+        {
+            constexpr double kFadeMs = 260.0;
+            const double fadeElapsed = nowMs - fadeStartMs_;
+            const float alpha = std::clamp(1.0f - static_cast<float>(fadeElapsed / kFadeMs), 0.0f, 1.0f);
+            setAlpha(alpha);
+            if (fadeElapsed >= kFadeMs)
+            {
+                stopTimer();
+                setVisible(false);
+                if (onFinished_)
+                {
+                    auto cb = std::move(onFinished_);
+                    cb();
+                }
+            }
+        }
+    }
+
+    juce::Image emblem_;
+    std::function<void()> onFinished_;
+    double startTimeMs_ = 0.0;
+    double fadeStartMs_ = 0.0;
+    float progress_ = 0.05f;
+    bool appReady_ = false;
+    bool fadingOut_ = false;
+};
 
 class ExitPromptComponent final : public juce::Component
 {
@@ -362,6 +553,8 @@ public:
     {
         setLookAndFeel(&windowLookAndFeel_);
         setUsingNativeTitleBar(false);
+        if (const auto icon = loadRokajEmblemImage(); icon.isValid())
+            setIcon(icon);
         setTitleBarButtonsRequired(
             juce::DocumentWindow::minimiseButton
                 | juce::DocumentWindow::maximiseButton
@@ -660,47 +853,70 @@ public:
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty())
             return;
 
-        // Ensure Rokaj's dedicated folders in Documents (Documents/Rokaj/Projects & Exports) exist
-        (void) rokaj::io::FavoritesManager::getProjectsDirectory();
-        (void) rokaj::io::FavoritesManager::getExportsDirectory();
-
-        auto holder = std::make_unique<juce::StandalonePluginHolder>(
-            appProperties_.getUserSettings(),
-            false,
-            juce::String {},
-            nullptr,
-            juce::Array<juce::StandalonePluginHolder::PluginInOuts> {},
-            false);
-
-        mainWindow_ = std::make_unique<RokajStandaloneWindow>(
-            getApplicationName(),
-            rokaj::ui::colours::bezelInner,
-            std::move(holder),
-            [this] { requestExitWithSavePrompt(); });
-
-        mainWindow_->setVisible(true);
-
-        // If user double-clicked a .rokaj project file, load it immediately
-        const juce::String arg = commandLine.trim().unquoted();
-        if (arg.isNotEmpty())
-        {
-            const juce::File projFile(arg);
-            if (projFile.existsAsFile() && projFile.hasFileExtension(".rokaj"))
+        // Show splash screen immediately so the user sees the ROKAJ emblem right away
+        splashScreen_ = std::make_unique<RokajSplashScreen>([this] {
+            splashScreen_.reset();
+            if (mainWindow_ != nullptr)
             {
-                if (auto* proc = getRokajProcessor())
+                mainWindow_->setVisible(true);
+                mainWindow_->toFront(true);
+            }
+        });
+
+        // Defer audio/UI init to the next message tick so the splash paints its very first frame immediately
+        juce::MessageManager::callAsync([this, commandLine] {
+            if (isShuttingDown_)
+                return;
+
+            // Ensure Rokaj's dedicated folders in Documents (Documents/Rokaj/Projects & Exports) exist
+            (void) rokaj::io::FavoritesManager::getProjectsDirectory();
+            (void) rokaj::io::FavoritesManager::getExportsDirectory();
+
+            auto holder = std::make_unique<juce::StandalonePluginHolder>(
+                appProperties_.getUserSettings(),
+                false,
+                juce::String {},
+                nullptr,
+                juce::Array<juce::StandalonePluginHolder::PluginInOuts> {},
+                false);
+
+            mainWindow_ = std::make_unique<RokajStandaloneWindow>(
+                getApplicationName(),
+                rokaj::ui::colours::bezelInner,
+                std::move(holder),
+                [this] { requestExitWithSavePrompt(); });
+
+            // If user double-clicked a .rokaj project file, load it immediately
+            const juce::String arg = commandLine.trim().unquoted();
+            if (arg.isNotEmpty())
+            {
+                const juce::File projFile(arg);
+                if (projFile.existsAsFile() && projFile.hasFileExtension(".rokaj"))
                 {
-                    if (proc->loadProject(projFile))
+                    if (auto* proc = getRokajProcessor())
                     {
-                        if (auto* ed = mainWindow_->getRokajEditor())
-                            ed->refreshAllViews();
+                        if (proc->loadProject(projFile))
+                        {
+                            if (auto* ed = mainWindow_->getRokajEditor())
+                                ed->refreshAllViews();
+                        }
                     }
                 }
             }
-        }
+
+            mainWindow_->setVisible(true);
+            if (splashScreen_ != nullptr)
+            {
+                splashScreen_->toFront(false);
+                splashScreen_->markAppReady();
+            }
+        });
     }
 
     void shutdown() override
     {
+        isShuttingDown_ = true;
+        splashScreen_.reset();
         closeExitDialog();
         saveFileChooser_.reset();
         mainWindow_.reset();
@@ -833,10 +1049,12 @@ private:
 
     juce::ApplicationProperties appProperties_;
     rokaj::ui::RokajLookAndFeel dialogLookAndFeel_;
+    std::unique_ptr<RokajSplashScreen> splashScreen_;
     std::unique_ptr<RokajStandaloneWindow> mainWindow_;
     juce::Component::SafePointer<juce::DialogWindow> exitDialogWindow_;
     std::unique_ptr<juce::FileChooser> saveFileChooser_;
     bool exitConfirmed_ = false;
+    bool isShuttingDown_ = false;
 };
 
 } // namespace

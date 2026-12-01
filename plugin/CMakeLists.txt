@@ -16,6 +16,13 @@ juce_add_plugin(Rokaj
     FORMATS ${ROKAJ_PLUGIN_FORMATS}
     PRODUCT_NAME "Rokaj"
     VST3_CATEGORIES Instrument Sampler
+    ICON_BIG "${CMAKE_SOURCE_DIR}/assets/rokaj_icon.png"
+    ICON_SMALL "${CMAKE_SOURCE_DIR}/assets/rokaj_icon.png"
+)
+
+juce_add_binary_data(RokajAssets
+    SOURCES
+        "${CMAKE_SOURCE_DIR}/assets/rokaj_icon.png"
 )
 
 target_sources(Rokaj
@@ -90,6 +97,7 @@ target_link_libraries(Rokaj
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC
+        RokajAssets
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
 )
