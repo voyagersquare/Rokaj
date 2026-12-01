@@ -31,6 +31,13 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     bool keyStateChanged(bool isKeyDown) override;
 
+    // Standard File Menu actions (invoked from top File menu bar or Ctrl+N/O/S shortcuts)
+    void triggerNewProject();
+    void openLoadProjectDialog();
+    void openSaveProjectDialog();
+    void showExportMenu();
+    void refreshAllViews();
+
 private:
     enum class TabMode
     {
@@ -45,12 +52,8 @@ private:
     void setActiveTab(TabMode mode);
     void selectBank(std::size_t bank);
     void toggleRecordToPad(std::size_t padIndex, rokaj::dsp::RecordSource source);
-    void showExportMenu();
-    void openSaveProjectDialog();
-    void openLoadProjectDialog();
     void openLoadSampleForSelectedPad();
     void syncRackAndMacros();
-    void refreshAllViews();
 
     void setupMacroKnob(juce::Slider& slider, juce::Label& label, const juce::String& title, double minVal, double maxVal, double step, juce::Colour haloCol);
 
@@ -90,7 +93,7 @@ private:
         void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     };
 
-    // Left Rack Module 2: Transport, Recorder & Project Controls
+    // Left Rack Module 2: Transport & Recorder Controls (Save/Load/Export/New moved to top File menu)
     juce::TextButton playButton_ { "PLAY" };
     juce::TextButton transportLoopButton_ { "LOOP" };
     juce::TextButton seqRecButton_ { "REC SEQ" };
@@ -100,10 +103,6 @@ private:
 
     juce::ComboBox recSourceCombo_;
     juce::TextButton recPadButton_ { "REC PAD" };
-    juce::TextButton saveButton_ { "Save" };
-    juce::TextButton loadButton_ { "Load" };
-    juce::TextButton exportButton_ { "Export" };
-    juce::TextButton newProjectButton_ { "New" };
 
     // Left Rack Bottom: MIDI Keys mode toggle
     juce::TextButton chromaticToggle_ { "MIDI -> KEYS" };

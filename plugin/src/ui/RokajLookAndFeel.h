@@ -316,6 +316,42 @@ public:
 
         LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
     }
+
+    void drawMenuBarBackground(juce::Graphics& g, int width, int height, bool, juce::MenuBarComponent&) override
+    {
+        const juce::ColourGradient grad(juce::Colour(0xff202630), 0.0f, 0.0f, juce::Colour(0xff151a22), 0.0f, static_cast<float>(height), false);
+        g.setGradientFill(grad);
+        g.fillRect(0, 0, width, height);
+        g.setColour(colours::borderDark);
+        g.drawHorizontalLine(height - 1, 0.0f, static_cast<float>(width));
+    }
+
+    juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override
+    {
+        return juce::Font(juce::FontOptions(13.5f, juce::Font::bold));
+    }
+
+    void drawMenuBarItem(
+        juce::Graphics& g,
+        int width,
+        int height,
+        int itemIndex,
+        const juce::String& itemText,
+        bool isMouseOverItem,
+        bool isMenuOpen,
+        bool,
+        juce::MenuBarComponent& menuBar) override
+    {
+        if (isMouseOverItem || isMenuOpen)
+        {
+            g.setColour(isMenuOpen ? colours::accent : juce::Colour(0xff2f3a4a));
+            g.fillRoundedRectangle(2.0f, 2.0f, static_cast<float>(width) - 4.0f, static_cast<float>(height) - 4.0f, 3.0f);
+        }
+
+        g.setColour(isMenuOpen ? colours::textDark : colours::textPrimary);
+        g.setFont(getMenuBarFont(menuBar, itemIndex, itemText));
+        g.drawFittedText(itemText, 0, 0, width, height, juce::Justification::centred, 1);
+    }
 };
 
 } // namespace rokaj::ui

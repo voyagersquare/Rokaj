@@ -240,17 +240,6 @@ RokajAudioProcessorEditor::RokajAudioProcessorEditor(RokajAudioProcessor& proces
     };
     addAndMakeVisible(recPadButton_);
 
-    saveButton_.onClick = [this] { openSaveProjectDialog(); };
-    loadButton_.onClick = [this] { openLoadProjectDialog(); };
-    exportButton_.onClick = [this] { showExportMenu(); };
-    newProjectButton_.setTooltip("Start a clean empty project");
-    newProjectButton_.onClick = [this] {
-        processor_.resetNewProject();
-        refreshAllViews();
-    };
-    for (auto* btn : { &saveButton_, &loadButton_, &exportButton_, &newProjectButton_ })
-        addAndMakeVisible(*btn);
-
     chromaticToggle_.setClickingTogglesState(true);
     chromaticToggle_.setColour(juce::TextButton::buttonOnColourId, rokaj::ui::colours::accentBright);
     chromaticToggle_.setTooltip("Route external MIDI keyboard notes chromatically to the selected pad");
@@ -991,8 +980,8 @@ void RokajAudioProcessorEditor::resized()
 
     leftBay.removeFromTop(7);
 
-    // Slot 2: Transport (PLAY | LOOP | REC SEQ | Metro Icon), Recorder & Project Controls (186 px)
-    rackSlot2Bounds_ = leftBay.removeFromTop(186);
+    // Slot 2: Transport (PLAY | LOOP | REC SEQ | Metro Icon) & Recorder Controls (150 px)
+    rackSlot2Bounds_ = leftBay.removeFromTop(150);
     {
         auto s2 = rackSlot2Bounds_;
         auto silverTop = s2.removeFromTop(96).reduced(12, 5);
@@ -1025,17 +1014,6 @@ void RokajAudioProcessorEditor::resized()
 
         steelBot.removeFromTop(4);
         inputMeterBounds_ = steelBot.removeFromTop(11);
-
-        steelBot.removeFromTop(6);
-        auto pRow = steelBot.removeFromTop(28);
-        const int pBtnW = (pRow.getWidth() - 12) / 4;
-        saveButton_.setBounds(pRow.removeFromLeft(pBtnW));
-        pRow.removeFromLeft(4);
-        loadButton_.setBounds(pRow.removeFromLeft(pBtnW));
-        pRow.removeFromLeft(4);
-        exportButton_.setBounds(pRow.removeFromLeft(pBtnW));
-        pRow.removeFromLeft(4);
-        newProjectButton_.setBounds(pRow);
     }
 
     leftBay.removeFromTop(7);
@@ -1227,6 +1205,21 @@ bool RokajAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
             pianoRollView_.syncFromProcessor();
             return true;
         }
+        if (ch == 'N')
+        {
+            triggerNewProject();
+            return true;
+        }
+        if (ch == 'O')
+        {
+            openLoadProjectDialog();
+            return true;
+        }
+        if (ch == 'S')
+        {
+            openSaveProjectDialog();
+            return true;
+        }
         if (ch == 'Y')
         {
             processor_.redoPatternEdit();
@@ -1287,6 +1280,12 @@ bool RokajAudioProcessorEditor::keyStateChanged(bool)
         }
     }
     return handled;
+}
+
+void RokajAudioProcessorEditor::triggerNewProject()
+{
+    processor_.resetNewProject();
+    refreshAllViews();
 }
 
 void RokajAudioProcessorEditor::openLoadSampleForSelectedPad()
